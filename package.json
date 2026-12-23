@@ -1,0 +1,29 @@
+{
+  "name": "krikbuzz-live",
+  "version": "1.0.0",
+  "description": "Real-time AI cricket match centre built for India AI Open Round 2 — gap-free WebSocket replay, Redis pub/sub scaling, predictions, moderated fan chat, grounded AI commentary & Q&A, PWA offline support.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test tests/*.unit.test.js tests/contract.test.js",
+    "test:unit": "node --test tests/*.unit.test.js",
+    "test:contract": "node --test tests/contract.test.js",
+    "test:load": "node tests/load-test.js",
+    "test:scale": "node tests/scale-test.js",
+    "icons": "node scripts/generate-icons.js"
+  },
+  "keywords": [
+    "cricket",
+    "realtime",
+    "websocket",
+    "ai",
+    "pwa",
+    "redis",
+    "india-ai-open"
+  ],
+  "license": "MIT"
+}
