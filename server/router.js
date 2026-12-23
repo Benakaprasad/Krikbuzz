@@ -524,10 +524,9 @@ export function createRequestHandler({
 
       const ext = path.extname(filePath).toLowerCase();
       const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-      const cacheControl =
-        ext === '.html' || path.basename(filePath) === 'sw.js'
-          ? 'no-cache, must-revalidate'
-          : 'public, max-age=3600';
+      const cacheControl = ['.html', '.js', '.mjs', '.css', '.webmanifest'].includes(ext)
+        ? 'no-cache, must-revalidate'
+        : 'public, max-age=3600';
 
       const content = fs.readFileSync(filePath);
       res.writeHead(200, {

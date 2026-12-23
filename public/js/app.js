@@ -861,20 +861,29 @@ function wireEvents() {
 
 // Boot
 async function boot() {
-  initTheme();
-  initPwa();
-  updateAuthUI();
-  wireEvents();
-  renderAsk();
+  try {
+    initTheme();
+    initPwa();
+    updateAuthUI();
+    wireEvents();
+    renderAsk();
 
-  await Promise.all([
-    loadMatchesList(),
-    loadMatch(state.matchId),
-    loadChat(),
-    verifyStoredSession(),
-  ]);
-  await loadPredictionsAndLeaderboard();
-  stream.connect();
+    await Promise.all([
+      loadMatchesList(),
+      loadMatch(state.matchId),
+      loadChat(),
+      verifyStoredSession(),
+    ]);
+    await loadPredictionsAndLeaderboard();
+    stream.connect();
+  } catch (err) {
+    console.error('Boot error:', err);
+    setBanner(`Failed to initialize Krikbuzz Live: ${err.message}`);
+    const hero = $('hero-scoreboard');
+    if (hero) {
+      hero.innerHTML = `<div class="empty-state">Unable to load live scoreboard (${err.message}). Click Retry above or hard-refresh (Cmd+Shift+R).</div>`;
+    }
+  }
 }
 
 boot();

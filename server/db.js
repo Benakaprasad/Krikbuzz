@@ -347,7 +347,13 @@ export class KrikbuzzDB {
       this.db.exec('COMMIT');
       return result;
     } catch (err) {
-      this.db.exec('ROLLBACK');
+      try {
+        if (this.db.isTransaction !== false) {
+          this.db.exec('ROLLBACK');
+        }
+      } catch {
+        // SQLite may auto-rollback on errors like SQLITE_FULL; preserve the original error.
+      }
       throw err;
     }
   }

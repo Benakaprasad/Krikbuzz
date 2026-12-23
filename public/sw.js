@@ -1,4 +1,4 @@
-const CACHE_NAME = 'krikbuzz-live-v2';
+const CACHE_NAME = 'krikbuzz-live-v3';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -65,20 +65,17 @@ self.addEventListener('fetch', (event) => {
   // Skip caching other API mutations/auth calls
   if (url.pathname.startsWith('/api/')) return;
 
-  // Stale-while-revalidate for app shell assets
+  // Network-first for app shell (prevents stale HTML/JS mismatch after updates; still works offline!)
   event.respondWith(
-    caches.match(request).then((cached) => {
-      const networkFetch = fetch(request)
-        .then((res) => {
-          if (res.ok) {
-            const clone = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
-          }
-          return res;
-        })
-        .catch(() => cached);
-      return cached || networkFetch;
-    })
+    fetch(request)
+      .then((res) => {
+        if (res.ok) {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+        }
+        return res;
+      })
+      .catch(() => caches.match(request))
   );
 });
 
