@@ -3,6 +3,7 @@ import { MatchStreamClient } from './ws.js';
 import { isVoiceSupported, startVoiceRecognition, speakAnswer } from './voice.js';
 import { playCue, requestWicketAlertsPermission, showWicketNotification } from './notifications.js';
 import {
+  renderMatchStrip,
   renderHeroScoreboard,
   renderSummaries,
   renderBallFeed,
@@ -132,15 +133,53 @@ function flashHero(type) {
   setTimeout(() => hero.classList.remove('flash-four', 'flash-six', 'flash-wicket'), 1100);
 }
 
-function renderAll({ popLast = false } = {}) {
+function renderMatchBar() {
+  const strip = $('match-strip');
+  if (!strip) return;
+  strip.innerHTML = renderMatchStrip(state.matches, state.matchId);
+  strip.querySelectorAll('.match-pill').forEach((btn) => {
+    btn.addEventListener('click', () => switchMatch(btn.dataset.matchId));
+  });
+}
+
+async function switchMatch(newId) {
+  if (!newId || newId === state.matchId) return;
+  state.matchId = newId;
+  state.balls = [];
+  state.summaries = [];
+  state.chat = [];
+  state.askHistory = [];
+  state.predFeedback = null;
+  state.selectedBucket = null;
+  renderMatchBar();
+  renderAsk();
+  renderChat();
+  await Promise.all([loadMatch(newId), loadChat(), loadPredictionsAndLeaderboard()]);
+  if (state.user?.role === 'admin') await loadAdminMetrics();
+  stream.switchMatch(newId);
+}
+
+function renderAll({ popLast = false, forcePredict = false } = {}) {
+  const activeMeta = state.matches.find((m) => m.id === state.matchId);
+  const isPaused = state.metrics?.simulator?.matchId === state.matchId
+    ? Boolean(state.metrics?.simulator?.paused)
+    : Boolean(activeMeta?.paused);
   const lastBall = state.balls.length > 0 ? [...state.balls].sort((a, b) => b.seq - a.seq)[0] : null;
-  $('hero-scoreboard').innerHTML = renderHeroScoreboard(state.snapshot, lastBall, popLast);
+  $('hero-scoreboard').innerHTML = renderHeroScoreboard(state.snapshot, lastBall, popLast, isPaused);
   $('seq-badge').textContent = `SEQ #${lastBall ? lastBall.seq : (state.snapshot?.lastSeq || 0)}`;
   $('summaries-container').innerHTML = renderSummaries(state.summaries);
   $('ball-feed').innerHTML = renderBallFeed(state.balls);
   $('scorecard-container').innerHTML = renderScorecard(state.snapshot);
   $('charts-container').innerHTML = renderCharts(state.snapshot);
-  renderPredictView();
+  // Avoid clobbering user bucket selection mid-click while on Predict tab
+  if (forcePredict || state.activeTab !== 'predict' || !$('btn-submit-prediction')) {
+    renderPredictView();
+  }
+  if (activeMeta && state.snapshot?.score) {
+    activeMeta.score = state.snapshot.score;
+    activeMeta.paused = isPaused;
+    renderMatchBar();
+  }
 }
 
 function renderPredictView() {
@@ -172,7 +211,7 @@ function renderPredictView() {
 
 function renderAdminView() {
   if (state.user?.role !== 'admin') return;
-  $('admin-container').innerHTML = renderAdminPanel(state.metrics);
+  $('admin-container').innerHTML = renderAdminPanel(state.metrics, state.matchId, state.snapshot);
 
   document.querySelectorAll('[data-sim-event]').forEach((btn) => {
     btn.addEventListener('click', async () => {
@@ -183,12 +222,28 @@ function renderAdminView() {
           method: 'POST',
           body: event ? { event } : {},
         });
-        showToast(event ? `Simulated ${event}!` : 'Simulated next ball', 'ok');
+        showToast(event ? `Simulated ${event}!` : 'Delivered next ball', 'ok');
         loadAdminMetrics();
       } catch (err) {
         showToast(err.message, 'wicket');
       } finally {
         btn.disabled = false;
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-sim-speed]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        const intervalMs = Number(btn.dataset.simSpeed);
+        await apiFetch(`/api/admin/matches/${encodeURIComponent(state.matchId)}/simulator`, {
+          method: 'POST',
+          body: { intervalMs },
+        });
+        showToast(`Pace set to ${(intervalMs / 1000).toFixed(1)}s`, 'ok');
+        await loadAdminMetrics();
+      } catch (err) {
+        showToast(err.message, 'wicket');
       }
     });
   });
@@ -202,8 +257,11 @@ function renderAdminView() {
           method: 'POST',
           body: { paused: nextPaused },
         });
+        const meta = state.matches.find((m) => m.id === state.matchId);
+        if (meta) meta.paused = nextPaused;
         await loadAdminMetrics();
-        showToast(nextPaused ? 'Auto-simulator paused' : 'Auto-simulator resumed', 'ok');
+        renderAll();
+        showToast(nextPaused ? 'Match stream paused' : 'Match stream resumed', 'ok');
       } catch (err) {
         showToast(err.message, 'wicket');
       }
@@ -242,14 +300,25 @@ function renderAsk() {
 
 async function loadMatchesList() {
   try {
-    const data = await apiFetch('/api/matches');
-    state.matches = data.matches || [];
-    const sel = $('match-select');
-    sel.innerHTML = state.matches
-      .map((m) => `<option value="${m.id}" ${m.id === state.matchId ? 'selected' : ''}>${m.shortTitle} · ${m.status.toUpperCase()}</option>`)
-      .join('');
+    const [matchRes, healthRes] = await Promise.all([
+      apiFetch('/api/matches'),
+      apiFetch('/api/health').catch(() => null),
+    ]);
+    state.matches = matchRes.matches || [];
+    renderMatchBar();
+
+    const aiChip = $('ai-mode-chip');
+    if (aiChip && healthRes) {
+      if (healthRes.llmConfigured) {
+        aiChip.textContent = `LLM: ${healthRes.ai}`;
+        aiChip.className = 'meta-chip chip-emerald';
+      } else {
+        aiChip.textContent = 'SQL Grounded';
+        aiChip.className = 'meta-chip chip-sky';
+      }
+    }
   } catch {
-    // offline fallback retains current option
+    // offline fallback keeps cached strip
   }
 }
 
@@ -603,14 +672,26 @@ async function verifyStoredSession() {
   }
 }
 
+function applyThemeIcon(theme) {
+  const icon = $('theme-icon');
+  if (!icon) return;
+  if (theme === 'light') {
+    icon.innerHTML = '<path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/>';
+  } else {
+    icon.innerHTML = '<circle cx="12" cy="12" r="5"/><path d="M12 1v2m0 18v2M4.22 4.22l1.42 1.42m12.72 12.72l1.42 1.42M1 12h2m18 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>';
+  }
+}
+
 // Theme
 function initTheme() {
   const saved = localStorage.getItem('krikbuzz_theme') || 'dark';
   document.documentElement.dataset.theme = saved;
+  applyThemeIcon(saved);
   $('btn-theme').addEventListener('click', () => {
     const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = next;
     localStorage.setItem('krikbuzz_theme', next);
+    applyThemeIcon(next);
   });
 }
 
@@ -662,18 +743,6 @@ function wireEvents() {
   // Mobile bottom nav
   document.querySelectorAll('.mnav-btn').forEach((btn) => {
     btn.addEventListener('click', () => switchTab(btn.dataset.mtab));
-  });
-
-  // Match selector
-  $('match-select').addEventListener('change', async (e) => {
-    const newId = e.target.value;
-    state.balls = [];
-    state.summaries = [];
-    state.chat = [];
-    await loadMatch(newId);
-    loadChat();
-    loadPredictionsAndLeaderboard();
-    stream.switchMatch(newId);
   });
 
   // Retry banner

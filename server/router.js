@@ -114,6 +114,7 @@ export function createRequestHandler({
           uptimeSec: Math.round(process.uptime()),
           bus: hub.bus.status(),
           ai: ai.provider.name,
+          llmConfigured: ai.hasLlm(),
           wsConnections: hub.metrics().connections,
           timestamp: new Date().toISOString(),
         });
@@ -222,6 +223,8 @@ export function createRequestHandler({
             series: m.series,
             venue: m.venue,
             format: m.format,
+            mode: snapshot.mode,
+            paused: simulator.isPaused(m.id),
             maxOvers: m.maxOvers,
             toss: m.toss,
             status: snapshot.status,
@@ -459,34 +462,38 @@ export function createRequestHandler({
         }
       }
 
-      // --- 6. Admin Simulator Controls ---
+      // --- 6. Admin Simulator / Replay Controls ---
       const adminSimRoute = pathname.match(/^\/api\/admin\/matches\/([^/]+)\/simulator$/);
       if (adminSimRoute) {
         const user = resolveUser(req, db, config.jwtSecret);
         if (!user) return sendJson(res, 401, { error: 'Authentication required.' });
         if (user.role !== 'admin') return sendJson(res, 403, { error: 'Forbidden: admin role required.' });
 
+        const matchId = decodeURIComponent(adminSimRoute[1]);
+        if (!db.getMatch(matchId)) {
+          return sendJson(res, 404, { error: `Match '${matchId}' not found.` });
+        }
+
         if (method === 'GET') {
-          return sendJson(res, 200, { simulator: simulator.status(), ai: ai.status(), ws: hub.metrics() });
+          return sendJson(res, 200, { simulator: simulator.status(matchId), ai: ai.status(), ws: hub.metrics() });
         }
         if (method === 'POST') {
           const body = await readJsonBody(req, config.maxBodyBytes);
-          if (typeof body.paused === 'boolean') simulator.setPaused(body.paused);
+          if (typeof body.paused === 'boolean') simulator.setPaused(body.paused, matchId);
           if (body.intervalMs !== undefined) simulator.setIntervalMs(body.intervalMs);
           if (body.reset === true) {
-            const matchId = decodeURIComponent(adminSimRoute[1]);
             const updated = db.advanceCycle(matchId);
             const snapshot = getMatchSnapshot(matchId);
             await hub.broadcast(matchId, {
               type: 'match_reset',
               matchId,
               cycle: updated.currentCycle,
-              message: 'Admin started a fresh match cycle.',
+              message: `Admin started a fresh ${snapshot.mode === 'replay' ? 'replay' : 'match cycle'}.`,
               snapshot,
               timestamp: new Date().toISOString(),
             });
           }
-          return sendJson(res, 200, { simulator: simulator.status() });
+          return sendJson(res, 200, { simulator: simulator.status(matchId) });
         }
       }
 

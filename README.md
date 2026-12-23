@@ -12,7 +12,7 @@ A mobile-first, stadium-broadcast cricket match centre delivering live balls to 
 | Requirement | Feature | Status |
 |---|---|---|
 | **M1** | Auth (`signup`/`login`), scrypt hashing, HMAC-SHA256 JWT, server-enforced `fan` & `admin` roles | Done |
-| **M2** | Sequenced deliveries (`UNIQUE(match_id, seq)`), exact legal-ball overs, RR, full scorecard (batters, bowlers, maidens, extras, FoW, partnerships) | Done |
+| **M2** | Sequenced deliveries (`UNIQUE(match_id, seq)`), exact legal-ball overs, RR, Free Hits after no-balls, chase-pressure pacing, full scorecard + **Classic 5-Over Replay (`classic-chase`)** | Done |
 | **M3** | RFC 6455 WebSocket hub at `/ws?matchId=<id>&since=<seq>`, single-serialization fan-out (<1s for 50+ clients), gap-free buffer-before-replay | Done |
 | **M4** | Over predictions (`0-5`, `6-10`, `11+`), locked on over start, 1 pick/fan/over (`UNIQUE` DB constraint), scoring (`+10` exact / `+3` adjacent), live leaderboard | Done |
 | **M5** | Realtime fan chat, sliding-window rate limit (**5 msgs / 10s → HTTP 429**), two-layer AI moderation (**abuse → HTTP 422**) | Done |
@@ -22,7 +22,7 @@ A mobile-first, stadium-broadcast cricket match centre delivering live balls to 
 | **G1** | Horizontal WebSocket scaling across 2 instances via built-in **Redis RESP2 Pub/Sub** (`docker-compose.yml` + Nginx LB + `scale-test.js`) | Done |
 | **G2** | **AI Innings Summary** with 3 grounded highlights emitted automatically when an innings completes | Done |
 | **Bonus 1** | **PWA + Offline Scorecard** (`manifest.webmanifest`, `sw.js`, PNG icons, cached snapshot banner) | Done |
-| **Bonus 2** | **Wicket Push Notifications** (`Notification` API + SW push handler + `/api/push/*` + optional Web Audio chime) | Done |
+| **Bonus 2** | **Wicket Push Notifications** (ES256 VAPID + RFC 8291 `aes128gcm` Web Push encryption + SW push handler + instant WS `Notification` API fallback) | Done |
 | **Bonus 3** | **Voice "Ask the Match"** (Web Speech API microphone input + optional `speechSynthesis` read-aloud) | Done |
 
 ---

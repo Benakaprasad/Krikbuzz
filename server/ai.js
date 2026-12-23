@@ -270,24 +270,33 @@ export class KrikbuzzAI {
     const label = `${ball.over - 1}.${ball.ballInOver}`;
     const shotText = ball.shot ? `, ${ball.shot}` : '';
     const scoreTag = `${score.battingCode} ${score.runs}/${score.wickets}`;
+    const isFreeHit = /free hit/i.test(ball.shot || '');
 
     if (ball.isWicket) {
-      return `WICKET at ${label}! ${ball.dismissal || `${ball.batter} departs`} — huge breakthrough for ${score.bowlingCode}, ${scoreTag}!`;
+      return isFreeHit
+        ? `WICKET on the FREE HIT at ${label}! ${ball.dismissal || `${ball.batter} run out`} — unbelievable drama, ${scoreTag}!`
+        : `WICKET at ${label}! ${ball.dismissal || `${ball.batter} departs`} — huge breakthrough for ${score.bowlingCode}, ${scoreTag}!`;
     }
     if (ball.extraType === 'wide') {
-      return `${label} ${ball.bowler} to ${ball.batter}: wide ball (${ball.extraRuns} extra), free run keeps ${scoreTag} ticking.`;
+      return isFreeHit
+        ? `${label} Wide from ${ball.bowler}! Free hit stays alive and ${scoreTag} moves up.`
+        : `${label} ${ball.bowler} to ${ball.batter}: wide ball (${ball.extraRuns} extra), free run keeps ${scoreTag} ticking.`;
     }
     if (ball.extraType === 'noball') {
-      return `${label} No-ball from ${ball.bowler}! ${ball.extraRuns + ball.runs} added to ${scoreTag} and an extra delivery to come.`;
+      return `${label} NO-BALL from ${ball.bowler}! ${ball.extraRuns + ball.runs} added to ${scoreTag} — FREE HIT coming up next!`;
     }
     if (ball.extraType === 'legbye' || ball.extraType === 'bye') {
       return `${label} ${ball.extraRuns} ${ball.extraType === 'legbye' ? 'leg bye' : 'bye'} off ${ball.bowler} — smart hustle pushes ${scoreTag}.`;
     }
     if (ball.runs === 6) {
-      return `SIX at ${label}! ${ball.batter} sends ${ball.bowler} soaring${shotText} — ${scoreTag}!`;
+      return isFreeHit
+        ? `FREE HIT SIX at ${label}! ${ball.batter} punishes ${ball.bowler} into the stands — ${scoreTag}!`
+        : `SIX at ${label}! ${ball.batter} sends ${ball.bowler} soaring${shotText} — ${scoreTag}!`;
     }
     if (ball.runs === 4) {
-      return `FOUR at ${label}! ${ball.batter} punishes ${ball.bowler}${shotText} — ${scoreTag}.`;
+      return isFreeHit
+        ? `FREE HIT FOUR at ${label}! ${ball.batter} cashes in off ${ball.bowler} — ${scoreTag}!`
+        : `FOUR at ${label}! ${ball.batter} punishes ${ball.bowler}${shotText} — ${scoreTag}.`;
     }
     if (ball.runs === 0) {
       return `${label} Dot ball. ${ball.bowler} keeps it tight to ${ball.batter}${shotText} (${scoreTag}).`;
@@ -572,7 +581,7 @@ export class KrikbuzzAI {
       const runner = facts.topScorers[1];
       const runnerText = runner ? ` Next is ${runner.name} (${runner.runs} off ${runner.balls}).` : '';
       return {
-        answer: `${top.name} (${top.teamCode}) is the top scorer with ${top.runs} runs off ${top.balls} balls (${top.fours} fours, ${top.sixes} sixes, SR ${top.strikeRate}, ${top.dismissal}).${runnerText}`,
+        answer: `${top.name} (${top.teamCode}) is the top scorer with ${top.runs} runs off ${top.balls} balls (${top.fours} ${top.fours === 1 ? 'four' : 'fours'}, ${top.sixes} ${top.sixes === 1 ? 'six' : 'sixes'}, SR ${top.strikeRate}, ${top.dismissal}).${runnerText}`,
         grounded: true,
         refused: false,
         sources: [seqRef, `innings:${top.innings}`],

@@ -8,6 +8,7 @@ import {
   getBucketForRuns,
 } from '../server/cricket.js';
 import { MATCHES_SEED } from '../server/seed-data.js';
+import { CLASSIC_REPLAY_BALLS } from '../server/historical-replay.js';
 
 test('formatOvers counts legal balls strictly (never 0.6 or 4.6)', () => {
   assert.equal(formatOvers(0), '0.0');
@@ -123,4 +124,46 @@ test('computeMatchSnapshot tracks target, chase completion, and buckets accurate
   assert.equal(getBucketForRuns(6), '6-10');
   assert.equal(getBucketForRuns(10), '6-10');
   assert.equal(getBucketForRuns(11), '11+');
+});
+
+test('Free Hit rule persists through wides and clears after a legal delivery', () => {
+  const nb = [
+    { seq: 1, innings: 1, over: 1, ballInOver: 1, isLegal: false, runs: 0, extraRuns: 1, extraType: 'noball', batter: 'A', nonStriker: 'B', bowler: 'X' },
+  ];
+  assert.equal(computeInningsStats(nb).isFreeHit, true);
+
+  const nbPlusWide = [
+    ...nb,
+    { seq: 2, innings: 1, over: 1, ballInOver: 1, isLegal: false, runs: 0, extraRuns: 1, extraType: 'wide', batter: 'A', nonStriker: 'B', bowler: 'X' },
+  ];
+  assert.equal(computeInningsStats(nbPlusWide).isFreeHit, true);
+
+  const resolved = [
+    ...nbPlusWide,
+    { seq: 3, innings: 1, over: 1, ballInOver: 1, isLegal: true, runs: 6, extraRuns: 0, extraType: null, batter: 'A', nonStriker: 'B', bowler: 'X' },
+  ];
+  assert.equal(computeInningsStats(resolved).isFreeHit, false);
+});
+
+test('Classic Replay dataset computes exact mathematically consistent scorecard and finish', () => {
+  const classicMeta = MATCHES_SEED.find((m) => m.id === 'classic-chase');
+  assert.ok(classicMeta);
+  const sequenced = CLASSIC_REPLAY_BALLS.map((b, idx) => ({ seq: idx + 1, ...b }));
+  const snap = computeMatchSnapshot(classicMeta, sequenced, 1);
+
+  assert.equal(snap.innings1.runs, 58);
+  assert.equal(snap.innings1.wickets, 3);
+  assert.equal(snap.innings1.overs, '5.0');
+  assert.equal(snap.innings1.runRate, 11.6);
+  assert.equal(snap.score.target, 59);
+
+  assert.equal(snap.innings2.runs, 56);
+  assert.equal(snap.innings2.wickets, 4);
+  assert.equal(snap.innings2.overs, '5.0');
+  assert.equal(snap.status, 'completed');
+  assert.equal(snap.result, 'India Classic XI won by 2 runs');
+
+  // Verify the Free Hit delivery right after Over 2.3 No-Ball
+  const preFreeHit = CLASSIC_REPLAY_BALLS.slice(0, 40).map((b, i) => ({ seq: i + 1, ...b }));
+  assert.equal(computeMatchSnapshot(classicMeta, preFreeHit, 1).score.isFreeHit, true);
 });

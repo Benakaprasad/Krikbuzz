@@ -36,7 +36,36 @@ export function formatTime(iso) {
   }
 }
 
-export function renderHeroScoreboard(snapshot, lastBall, popLast = false) {
+export function renderMatchStrip(matches, activeMatchId) {
+  if (!matches || matches.length === 0) return '';
+  return matches.map((m) => {
+    const active = m.id === activeMatchId;
+    const modeLabel = m.mode === 'replay' ? 'CLASSIC REPLAY' : 'LIVE SIM';
+    const statusChip = m.paused
+      ? `<span class="meta-chip chip-amber">PAUSED</span>`
+      : m.mode === 'replay'
+        ? `<span class="meta-chip chip-sky">${modeLabel}</span>`
+        : `<span class="meta-chip chip-emerald">${modeLabel}</span>`;
+    const sc = m.score || {};
+    const scoreLine = sc.legalBalls > 0 || sc.runs > 0 ? `${sc.battingCode || m.teamA.code} ${sc.runs}/${sc.wickets}` : m.shortTitle;
+    const overLine = sc.legalBalls > 0 ? `${sc.overs}/${m.maxOvers} ov` : m.format;
+
+    return `
+      <button type="button" class="match-pill ${active ? 'active' : ''}" data-match-id="${escapeHtml(m.id)}" aria-pressed="${active}">
+        <div class="mp-left">
+          <span class="mp-title">${escapeHtml(m.title)}</span>
+          <span class="mp-meta">${statusChip} <span>${escapeHtml(m.venue)}</span></span>
+        </div>
+        <div class="mp-right tabular-nums">
+          <span class="mp-score">${escapeHtml(scoreLine)}</span>
+          <span class="mp-overs">${escapeHtml(overLine)}</span>
+        </div>
+      </button>
+    `;
+  }).join('');
+}
+
+export function renderHeroScoreboard(snapshot, lastBall, popLast = false, isPaused = false) {
   if (!snapshot) return '<div class="empty-state">Loading match data…</div>';
   const sc = snapshot.score;
   const battingTeam = snapshot.currentInnings === 2 ? snapshot.teamB : snapshot.teamA;
@@ -88,11 +117,18 @@ export function renderHeroScoreboard(snapshot, lastBall, popLast = false) {
       </div>`
     : '';
 
+  const modeBadge = snapshot.mode === 'replay'
+    ? '<span class="meta-chip chip-sky">CLASSIC REPLAY</span>'
+    : '<span class="meta-chip chip-emerald">LIVE SIM</span>';
+
   return `
     <div class="hero-meta-row">
       <span class="hero-series">${escapeHtml(snapshot.series)} · ${escapeHtml(snapshot.venue)}</span>
       <div class="hero-badges">
-        ${snapshot.status === 'live' ? '<span class="live-tag">Live</span>' : `<span class="meta-chip">${escapeHtml(snapshot.status.toUpperCase())}</span>`}
+        ${sc.isFreeHit ? '<span class="freehit-banner">FREE HIT</span>' : ''}
+        ${isPaused ? '<span class="meta-chip chip-amber">PAUSED</span>' : snapshot.status === 'live' ? '<span class="live-tag">Live</span>' : `<span class="meta-chip">${escapeHtml(snapshot.status.toUpperCase())}</span>`}
+        ${modeBadge}
+        <span class="meta-chip">${escapeHtml(sc.phase || 'Powerplay')}</span>
         <span class="meta-chip tabular-nums">Cycle #${snapshot.cycle}</span>
       </div>
     </div>
@@ -256,7 +292,7 @@ export function renderScorecard(snapshot) {
 export function renderCharts(snapshot) {
   if (!snapshot) return '<div class="empty-state">No chart data yet.</div>';
   const currentInn = snapshot.currentInnings === 2 ? snapshot.innings2 : snapshot.innings1;
-  const activeColor = snapshot.currentInnings === 2 ? '#10B981' : (snapshot.teamA.accent || '#60A5FA');
+  const activeColor = snapshot.currentInnings === 2 ? 'var(--accent)' : (snapshot.teamA.color || '#2563EB');
 
   return `
     <div class="card-box">
@@ -266,10 +302,10 @@ export function renderCharts(snapshot) {
       </div>
       ${currentInn.oversSummary.length > 0 ? renderManhattanSvg(currentInn.oversSummary, snapshot.maxOvers, activeColor) : '<div class="empty-state">Waiting for over data…</div>'}
       <div class="chart-legend">
-        <span><span class="legend-dot" style="background:#38BDF8"></span>0–5</span>
+        <span><span class="legend-dot" style="background:var(--sky)"></span>0–5</span>
         <span><span class="legend-dot" style="background:${activeColor}"></span>6–10</span>
-        <span><span class="legend-dot" style="background:#A855F7"></span>11+</span>
-        <span><span class="legend-dot" style="background:#EF4444"></span>Wicket</span>
+        <span><span class="legend-dot" style="background:var(--violet)"></span>11+</span>
+        <span><span class="legend-dot" style="background:var(--crimson)"></span>Wicket</span>
       </div>
     </div>
 
@@ -280,9 +316,9 @@ export function renderCharts(snapshot) {
       </div>
       ${renderWormSvg(snapshot)}
       <div class="chart-legend">
-        <span><span class="legend-dot" style="background:${escapeHtml(snapshot.teamA.accent || '#60A5FA')}"></span>${escapeHtml(snapshot.teamA.code)}</span>
-        <span><span class="legend-dot" style="background:#10B981"></span>${escapeHtml(snapshot.teamB.code)}</span>
-        <span><span class="legend-dot" style="background:#EF4444"></span>Wicket</span>
+        <span><span class="legend-dot" style="background:${escapeHtml(snapshot.teamA.color || '#2563EB')}"></span>${escapeHtml(snapshot.teamA.code)}</span>
+        <span><span class="legend-dot" style="background:var(--accent)"></span>${escapeHtml(snapshot.teamB.code)}</span>
+        <span><span class="legend-dot" style="background:var(--crimson)"></span>Wicket</span>
       </div>
     </div>
   `;
@@ -384,29 +420,42 @@ export function renderPredictionsPanel({ snapshot, user, myPredictions, leaderbo
   `;
 }
 
-export function renderAdminPanel(metrics) {
+export function renderAdminPanel(metrics, activeMatchId = 'demo', snapshot = null) {
   const ws = metrics?.ws || {};
   const ai = metrics?.ai || {};
   const sim = metrics?.simulator || {};
+  const isReplay = snapshot?.mode === 'replay';
+  const curInterval = sim.intervalMs || 2500;
 
   return `
     <div class="card-box">
       <div class="card-box-header">
-        <strong>Match Director Controls</strong>
-        <span class="meta-chip chip-amber">ADMIN ONLY</span>
+        <strong>Match Director — ${escapeHtml(snapshot?.shortTitle || activeMatchId)}</strong>
+        <span class="meta-chip ${sim.paused ? 'chip-amber' : 'chip-emerald'}">${sim.paused ? 'PAUSED' : isReplay ? 'REPLAY PLAYING' : 'AUTO-SIM ON'}</span>
       </div>
-      <p style="font-size:0.82rem;color:var(--text-muted);margin:0 0 0.5rem">Trigger live deliveries immediately to test real-time fan-out, predictions scoring, wicket push alerts, and AI commentary.</p>
+      <p style="font-size:0.82rem;color:var(--text-muted);margin:0 0 0.5rem">
+        ${isReplay
+          ? 'Step through the curated IND vs AUS 5-over thriller ball-by-ball, or press Resume to auto-play the chase.'
+          : 'Pause/resume the live simulator, change pace, or inject deliveries to verify real-time fan-out, Free Hits, predictions scoring, and wicket alerts.'}
+      </p>
       <div class="admin-grid">
-        <button type="button" class="primary-btn btn-sm" data-sim-event="">Next Ball</button>
+        <button type="button" class="primary-btn btn-sm" data-sim-event="">${isReplay ? 'Play Next Ball' : 'Next Ball'}</button>
+        <button type="button" class="ghost-btn btn-sm" id="btn-sim-toggle">${sim.paused ? (isReplay ? 'Resume Replay' : 'Resume Auto-Sim') : (isReplay ? 'Pause Replay' : 'Pause Auto-Sim')}</button>
+        <button type="button" class="ghost-btn btn-sm" id="btn-sim-reset">${isReplay ? 'Restart Replay' : 'Start Fresh Cycle'}</button>
+      </div>
+      <div class="admin-grid" style="margin-top:0.55rem">
         <button type="button" class="ghost-btn btn-sm" data-sim-event="four">Hit FOUR (4)</button>
         <button type="button" class="ghost-btn btn-sm" data-sim-event="six">Hit SIX (6)</button>
         <button type="button" class="danger-btn btn-sm" data-sim-event="wicket">Take WICKET</button>
         <button type="button" class="ghost-btn btn-sm" data-sim-event="wide">Bowl Wide</button>
-        <button type="button" class="ghost-btn btn-sm" data-sim-event="noball">Bowl No-ball</button>
+        <button type="button" class="ghost-btn btn-sm" data-sim-event="noball">No-ball (Free Hit)</button>
+        <button type="button" class="ghost-btn btn-sm" data-sim-event="dot">Dot Ball</button>
       </div>
-      <div class="admin-grid" style="margin-top:0.75rem">
-        <button type="button" class="ghost-btn btn-sm" id="btn-sim-toggle">${sim.paused ? 'Resume Auto-Sim' : 'Pause Auto-Sim'}</button>
-        <button type="button" class="ghost-btn btn-sm" id="btn-sim-reset">Start Fresh Cycle</button>
+      <div class="speed-row">
+        <span>Auto-pace:</span>
+        <button type="button" class="ghost-btn btn-xs ${curInterval <= 1000 ? 'active' : ''}" data-sim-speed="1000">1s Fast</button>
+        <button type="button" class="ghost-btn btn-xs ${curInterval === 2500 ? 'active' : ''}" data-sim-speed="2500">2.5s Normal</button>
+        <button type="button" class="ghost-btn btn-xs ${curInterval >= 5000 ? 'active' : ''}" data-sim-speed="5000">5s Relaxed</button>
       </div>
     </div>
 

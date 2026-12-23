@@ -32,10 +32,6 @@
       </div>
 
       <div class="topbar-center">
-        <label for="match-select" class="sr-only">Select match</label>
-        <select id="match-select" class="match-select" aria-label="Select match">
-          <option value="demo">MUM vs BLR · LIVE</option>
-        </select>
         <span id="conn-pill" class="conn-pill conn-connecting" role="status" aria-live="polite">
           <span class="conn-dot" aria-hidden="true"></span>
           <span id="conn-label">Connecting</span>
@@ -68,6 +64,9 @@
 
   <!-- Main Workspace -->
   <main id="main-content" class="workspace">
+    <!-- Match Switcher Bar (Always visible on desktop AND mobile) -->
+    <nav id="match-strip" class="match-strip" aria-label="Available matches"></nav>
+
     <!-- Hero Live Scoreboard (Always visible) -->
     <section id="hero-scoreboard" class="hero-card" aria-label="Live scoreboard">
       <div class="skeleton-hero">
@@ -132,7 +131,7 @@
             </div>
             <div class="header-mini-actions">
               <button id="btn-tts" class="mini-pill-btn" type="button" title="Read answers aloud" aria-label="Read AI answers aloud" aria-pressed="false">Read</button>
-              <span class="meta-chip chip-emerald">Grounded</span>
+              <span id="ai-mode-chip" class="meta-chip chip-emerald">Grounded</span>
             </div>
           </div>
 

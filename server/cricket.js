@@ -72,6 +72,7 @@ export function computeInningsStats(balls, { maxOvers = 10, wicketsLimit = 10, b
   let striker = null;
   let nonStriker = null;
   let lastBowler = null;
+  let nextIsFreeHit = false;
 
   const ensureBatter = (name) => {
     if (!name) return null;
@@ -268,6 +269,16 @@ export function computeInningsStats(balls, { maxOvers = 10, wicketsLimit = 10, b
 
     striker = ball.nextStriker || (ball.isWicket ? null : ball.batter);
     nonStriker = ball.nextNonStriker || ball.nonStriker;
+
+    // Track Free Hit rule: a no-ball sets free hit for the next delivery;
+    // a wide or another no-ball preserves the free hit until a legal ball is bowled.
+    if (ball.extraType === 'noball') {
+      nextIsFreeHit = true;
+    } else if (ball.extraType === 'wide') {
+      // preserve existing free-hit state
+    } else {
+      nextIsFreeHit = false;
+    }
   }
 
   // Maidens calculation
@@ -316,6 +327,8 @@ export function computeInningsStats(balls, { maxOvers = 10, wicketsLimit = 10, b
     oversSummary: oversList,
     currentOver: currentOver && !currentOver.isComplete ? currentOver : null,
     lastCompletedOver: [...oversList].reverse().find((o) => o.isComplete) || null,
+    isFreeHit: nextIsFreeHit,
+    phase: legalBalls < maxLegalBalls * 0.3 ? 'Powerplay' : legalBalls < maxLegalBalls * 0.7 ? 'Middle' : 'Death',
     isComplete,
     maxOvers,
     wicketsLimit,
@@ -424,6 +437,7 @@ export function computeMatchSnapshot(matchMeta, balls = [], cycle = 1) {
     series: matchMeta.series,
     venue: matchMeta.venue,
     format: matchMeta.format,
+    mode: matchMeta.mode || (matchMeta.id === 'classic-chase' ? 'replay' : 'simulator'),
     maxOvers,
     wicketsLimit,
     toss: matchMeta.toss,
@@ -451,6 +465,8 @@ export function computeMatchSnapshot(matchMeta, balls = [], cycle = 1) {
       fours: current.fours,
       sixes: current.sixes,
       extras: current.extras.total,
+      isFreeHit: current.isFreeHit,
+      phase: current.phase,
     },
     innings1,
     innings2,
@@ -475,6 +491,8 @@ export function buildCompactScore(snapshot) {
     runsNeeded: snapshot.score.runsNeeded,
     remainingBalls: snapshot.score.remainingBalls,
     requiredRunRate: snapshot.score.requiredRunRate,
+    isFreeHit: Boolean(snapshot.score.isFreeHit),
+    phase: snapshot.score.phase || 'Powerplay',
     status: snapshot.status,
     result: snapshot.result,
     nextPredictableOver: snapshot.nextPredictableOver,

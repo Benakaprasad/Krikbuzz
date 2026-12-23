@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { MATCHES_SEED, SEEDED_CHAT_MESSAGES } from './seed-data.js';
+import { MATCHES_SEED, SEEDED_CHAT_MESSAGES, CLASSIC_CHAT_MESSAGES } from './seed-data.js';
 import { logger } from './logger.js';
 
 export function hashPassword(password) {
@@ -283,6 +283,9 @@ export class KrikbuzzDB {
       );
     }
 
+    // Remove retired empty upcoming placeholder if upgrading an existing local SQLite DB
+    this.db.prepare("DELETE FROM matches WHERE id = 'ind-aus-t20'").run();
+
     // Seed matches
     for (const m of MATCHES_SEED) {
       const maxOvers = m.id === 'demo' ? this.config.demoMaxOvers : m.maxOvers;
@@ -306,13 +309,27 @@ export class KrikbuzzDB {
       );
     }
 
-    // Seed a couple of friendly welcome chat messages on demo match if empty
+    // Seed friendly welcome chat messages on demo & classic-chase if empty
     const existingChat = this.stmts.getChatMessages.all('demo', 1);
     if (existingChat.length === 0) {
       for (const msg of SEEDED_CHAT_MESSAGES) {
         this.stmts.insertChatMessage.run(
           `msg_${crypto.randomBytes(6).toString('hex')}`,
           'demo',
+          null,
+          msg.name,
+          'fan',
+          msg.text,
+          now
+        );
+      }
+    }
+    const existingClassicChat = this.stmts.getChatMessages.all('classic-chase', 1);
+    if (existingClassicChat.length === 0) {
+      for (const msg of CLASSIC_CHAT_MESSAGES) {
+        this.stmts.insertChatMessage.run(
+          `msg_${crypto.randomBytes(6).toString('hex')}`,
+          'classic-chase',
           null,
           msg.name,
           'fan',

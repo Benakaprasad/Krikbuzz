@@ -90,10 +90,19 @@ test('full Krikbuzz Live API & WebSocket contract end-to-end', async () => {
     assert.equal((await req('/api/matches/demo/simulate', { method: 'POST' })).status, 401);
     assert.equal((await req('/api/matches/demo/simulate', { method: 'POST', token: fanToken })).status, 403);
 
-    // 4. Matches list contains demo
+    // 4. Matches list contains demo (simulator) AND classic-chase (replay)
     const matches = await req('/api/matches');
     assert.equal(matches.status, 200);
-    assert.ok(matches.data.matches.some((m) => m.id === 'demo'));
+    assert.equal(matches.data.matches.find((m) => m.id === 'demo')?.mode, 'simulator');
+    assert.equal(matches.data.matches.find((m) => m.id === 'classic-chase')?.mode, 'replay');
+
+    // Admin pause/resume per match works, fan forbidden (403)
+    assert.equal((await req('/api/admin/matches/demo/simulator', { method: 'POST', token: fanToken, body: { paused: true } })).status, 403);
+    const paused = await req('/api/admin/matches/demo/simulator', { method: 'POST', token: adminToken, body: { paused: true } });
+    assert.equal(paused.status, 200);
+    assert.equal(paused.data.simulator.paused, true);
+    const resumed = await req('/api/admin/matches/demo/simulator', { method: 'POST', token: adminToken, body: { paused: false } });
+    assert.equal(resumed.data.simulator.paused, false);
 
     // 5. Predictions BEFORE over 1 starts
     const pred1 = await req('/api/matches/demo/predictions', {
@@ -235,6 +244,15 @@ test('full Krikbuzz Live API & WebSocket contract end-to-end', async () => {
     });
     assert.equal(rateLimited.status, 429);
     assert.ok(rateLimited.headers.get('retry-after'));
+
+    // 11. Free Hit rule enforced during simulation: noball -> free hit active -> wicket MUST be run out!
+    const nb = await req('/api/matches/demo/simulate', { method: 'POST', token: adminToken, body: { event: 'noball' } });
+    assert.equal(nb.status, 200);
+    assert.equal(nb.data.score.isFreeHit, true);
+    const fhWkt = await req('/api/matches/demo/simulate', { method: 'POST', token: adminToken, body: { event: 'wicket' } });
+    assert.equal(fhWkt.status, 200);
+    assert.equal(fhWkt.data.ball.dismissalKind, 'run out');
+    assert.equal(fhWkt.data.score.isFreeHit, false);
   } finally {
     await app.close();
   }
