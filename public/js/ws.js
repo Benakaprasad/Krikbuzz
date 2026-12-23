@@ -42,22 +42,28 @@ export class MatchStreamClient {
 
     this.onStatus(this.attempts > 0 ? 'reconnecting' : 'connecting', { latencyMs: this.latencyMs });
 
+    let socket;
     try {
-      this.ws = new WebSocket(url);
+      socket = new WebSocket(url);
+      this.ws = socket;
     } catch {
       this.scheduleReconnect();
       return;
     }
 
-    this.ws.addEventListener('open', () => {
+    socket.addEventListener('open', () => {
+      if (this.ws !== socket || this.closed) return;
       this.attempts = 0;
       this.onStatus('live', { latencyMs: this.latencyMs });
       this.startPing();
     });
 
-    this.ws.addEventListener('message', (event) => {
+    socket.addEventListener('message', (event) => {
+      if (this.ws !== socket || this.closed) return;
       try {
         const msg = JSON.parse(event.data);
+        if (msg.matchId && msg.matchId !== this.matchId) return;
+        if (msg.snapshot?.matchId && msg.snapshot.matchId !== this.matchId) return;
         if (msg.type === 'pong') {
           this.latencyMs = Math.max(1, Math.round(performance.now() - this.lastPingAt));
           this.onStatus('live', { latencyMs: this.latencyMs });
@@ -75,14 +81,15 @@ export class MatchStreamClient {
       }
     });
 
-    this.ws.addEventListener('close', () => {
+    socket.addEventListener('close', () => {
+      if (this.ws !== socket) return;
       this.stopPing();
       if (!this.closed) {
         this.scheduleReconnect();
       }
     });
 
-    this.ws.addEventListener('error', () => {
+    socket.addEventListener('error', () => {
       // close event handles reconnect
     });
   }
@@ -130,10 +137,15 @@ export class MatchStreamClient {
   disconnect() {
     this.closed = true;
     this.stopPing();
-    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
-    if (this.ws) {
-      try { this.ws.close(1000, 'switch'); } catch {}
-      this.ws = null;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    const socket = this.ws;
+    // Clear reference FIRST so any in-flight message/close event from old socket is ignored immediately
+    this.ws = null;
+    if (socket) {
+      try { socket.close(1000, 'switch'); } catch {}
     }
   }
 }

@@ -38,6 +38,7 @@ const state = {
   recognition: null,
   wsStatus: 'connecting',
   latencyMs: null,
+  switchToken: 0,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -136,6 +137,27 @@ function flashHero(type) {
 function renderMatchBar() {
   const strip = $('match-strip');
   if (!strip) return;
+  const existingButtons = strip.querySelectorAll('.match-pill');
+  const canPatchInPlace = existingButtons.length === state.matches.length && state.matches.length > 0;
+
+  if (canPatchInPlace) {
+    state.matches.forEach((m, idx) => {
+      const btn = existingButtons[idx];
+      if (!btn || btn.dataset.matchId !== m.id) return;
+      const active = m.id === state.matchId;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+      const sc = m.score || {};
+      const scoreLine = sc.legalBalls > 0 || sc.runs > 0 ? `${sc.battingCode || m.teamA.code} ${sc.runs}/${sc.wickets}` : m.shortTitle;
+      const overLine = sc.legalBalls > 0 ? `${sc.overs}/${m.maxOvers} ov` : m.format;
+      const scoreEl = btn.querySelector('.mp-score');
+      const oversEl = btn.querySelector('.mp-overs');
+      if (scoreEl && scoreEl.textContent !== scoreLine) scoreEl.textContent = scoreLine;
+      if (oversEl && oversEl.textContent !== overLine) oversEl.textContent = overLine;
+    });
+    return;
+  }
+
   strip.innerHTML = renderMatchStrip(state.matches, state.matchId);
   strip.querySelectorAll('.match-pill').forEach((btn) => {
     btn.addEventListener('click', () => switchMatch(btn.dataset.matchId));
@@ -144,7 +166,7 @@ function renderMatchBar() {
 
 async function switchMatch(newId) {
   if (!newId || newId === state.matchId) return;
-  // Cancel any pending snapshot refresh from the previous match and close its WS IMMEDIATELY
+  const myToken = ++state.switchToken;
   if (snapshotRefreshTimer) {
     clearTimeout(snapshotRefreshTimer);
     snapshotRefreshTimer = null;
@@ -162,23 +184,27 @@ async function switchMatch(newId) {
   renderAsk();
   renderChat();
   $('hero-scoreboard').innerHTML = '<div class="skeleton-hero"><div class="skel skel-sm"></div><div class="skel skel-lg"></div><div class="skel skel-md"></div></div>';
-  await Promise.all([loadMatch(newId), loadChat(), loadPredictionsAndLeaderboard()]);
-  if (state.matchId !== newId) return;
-  if (state.user?.role === 'admin') await loadAdminMetrics();
-  if (state.matchId !== newId) return;
+  await Promise.all([loadMatch(newId, myToken), loadChat(myToken), loadPredictionsAndLeaderboard(myToken)]);
+  if (myToken !== state.switchToken || state.matchId !== newId) return;
+  if (state.user?.role === 'admin') await loadAdminMetrics(myToken);
+  if (myToken !== state.switchToken || state.matchId !== newId) return;
   stream.switchMatch(newId);
 }
 
 function renderAll({ popLast = false, forcePredict = false } = {}) {
+  if (state.snapshot && state.snapshot.matchId && state.snapshot.matchId !== state.matchId) {
+    return;
+  }
   const activeMeta = state.matches.find((m) => m.id === state.matchId);
   const isPaused = state.metrics?.simulator?.matchId === state.matchId
     ? Boolean(state.metrics?.simulator?.paused)
     : Boolean(activeMeta?.paused);
-  const lastBall = state.balls.length > 0 ? [...state.balls].sort((a, b) => b.seq - a.seq)[0] : null;
+  const scopedBalls = state.balls.filter((b) => !b.matchId || b.matchId === state.matchId);
+  const lastBall = scopedBalls.length > 0 ? [...scopedBalls].sort((a, b) => b.seq - a.seq)[0] : null;
   $('hero-scoreboard').innerHTML = renderHeroScoreboard(state.snapshot, lastBall, popLast, isPaused);
   $('seq-badge').textContent = `SEQ #${lastBall ? lastBall.seq : (state.snapshot?.lastSeq || 0)}`;
   $('summaries-container').innerHTML = renderSummaries(state.summaries);
-  $('ball-feed').innerHTML = renderBallFeed(state.balls);
+  $('ball-feed').innerHTML = renderBallFeed(scopedBalls);
   $('scorecard-container').innerHTML = renderScorecard(state.snapshot);
   $('charts-container').innerHTML = renderCharts(state.snapshot);
   // Avoid clobbering user bucket selection mid-click while on Predict tab
@@ -332,19 +358,20 @@ async function loadMatchesList() {
   }
 }
 
-async function loadMatch(matchId) {
+async function loadMatch(matchId, token = state.switchToken) {
   try {
     const data = await apiFetch(`/api/matches/${encodeURIComponent(matchId)}`);
-    if (state.matchId !== matchId) return;
+    if (token !== state.switchToken || state.matchId !== matchId) return;
+    if (data.match?.matchId && data.match.matchId !== matchId) return;
     state.snapshot = data.match;
-    state.balls = data.recentBalls || [];
+    state.balls = (data.recentBalls || []).filter((b) => !b.matchId || b.matchId === matchId);
     state.summaries = data.summaries || [];
     saveOfflineSnapshot(matchId, data);
     setBanner('');
     if (data.match?.lastSeq) stream.setLastSeq(data.match.lastSeq);
     renderAll();
   } catch (err) {
-    if (state.matchId !== matchId) return;
+    if (token !== state.switchToken || state.matchId !== matchId) return;
     const cached = loadOfflineSnapshot(matchId);
     if (cached?.payload?.match) {
       state.snapshot = cached.payload.match;
@@ -359,11 +386,11 @@ async function loadMatch(matchId) {
   }
 }
 
-async function loadChat() {
+async function loadChat(token = state.switchToken) {
   const targetMatchId = state.matchId;
   try {
     const data = await apiFetch(`/api/matches/${encodeURIComponent(targetMatchId)}/chat?limit=50`);
-    if (state.matchId !== targetMatchId) return;
+    if (token !== state.switchToken || state.matchId !== targetMatchId) return;
     state.chat = data.messages || [];
     renderChat();
   } catch {
@@ -371,15 +398,15 @@ async function loadChat() {
   }
 }
 
-async function loadPredictionsAndLeaderboard() {
+async function loadPredictionsAndLeaderboard(token = state.switchToken) {
   const targetMatchId = state.matchId;
   try {
     const lbData = await apiFetch(`/api/matches/${encodeURIComponent(targetMatchId)}/leaderboard`);
-    if (state.matchId !== targetMatchId) return;
+    if (token !== state.switchToken || state.matchId !== targetMatchId) return;
     state.leaderboard = lbData.leaderboard || [];
     if (state.user) {
       const myData = await apiFetch(`/api/matches/${encodeURIComponent(targetMatchId)}/predictions`);
-      if (state.matchId !== targetMatchId) return;
+      if (token !== state.switchToken || state.matchId !== targetMatchId) return;
       state.myPredictions = myData.predictions || [];
     } else {
       state.myPredictions = [];
@@ -390,12 +417,12 @@ async function loadPredictionsAndLeaderboard() {
   }
 }
 
-async function loadAdminMetrics() {
+async function loadAdminMetrics(token = state.switchToken) {
   if (state.user?.role !== 'admin') return;
   const targetMatchId = state.matchId;
   try {
     const data = await apiFetch(`/api/admin/matches/${encodeURIComponent(targetMatchId)}/simulator`);
-    if (state.matchId !== targetMatchId) return;
+    if (token !== state.switchToken || state.matchId !== targetMatchId) return;
     state.metrics = data;
     renderAdminView();
   } catch {
@@ -405,13 +432,16 @@ async function loadAdminMetrics() {
 
 async function refreshSnapshotQuietly() {
   const targetMatchId = state.matchId;
+  const token = state.switchToken;
   try {
     const data = await apiFetch(`/api/matches/${encodeURIComponent(targetMatchId)}`);
-    if (state.matchId !== targetMatchId) return;
+    if (token !== state.switchToken || state.matchId !== targetMatchId) return;
+    if (data.match?.matchId && data.match.matchId !== targetMatchId) return;
     state.snapshot = data.match;
     state.summaries = data.summaries || state.summaries;
     saveOfflineSnapshot(targetMatchId, data);
-    renderAll({ popLast: true });
+    // popLast: false avoids re-running ballPop/slideIn animations and flickering!
+    renderAll({ popLast: false });
   } catch {
     // keep current snapshot
   }
@@ -428,13 +458,15 @@ function scheduleSnapshotRefresh() {
 
 function handleWsMessage(msg) {
   // CRITICAL: ignore any stale message from a match we switched away from!
-  if (msg.matchId && msg.matchId !== state.matchId) return;
+  if (!msg || (msg.matchId && msg.matchId !== state.matchId)) return;
+  if (msg.snapshot?.matchId && msg.snapshot.matchId !== state.matchId) return;
 
   if (msg.type === 'snapshot') {
+    const sameSeq = state.snapshot?.matchId === msg.snapshot?.matchId && state.snapshot?.lastSeq === msg.lastSeq;
     state.snapshot = msg.snapshot;
-    state.balls = msg.recentBalls || [];
-    saveOfflineSnapshot(state.matchId, { match: msg.snapshot, recentBalls: msg.recentBalls, summaries: state.summaries });
-    renderAll();
+    state.balls = (msg.recentBalls || []).filter((b) => !b.matchId || b.matchId === state.matchId);
+    saveOfflineSnapshot(state.matchId, { match: msg.snapshot, recentBalls: state.balls, summaries: state.summaries });
+    if (!sameSeq) renderAll();
     return;
   }
 
