@@ -144,18 +144,28 @@ function renderMatchBar() {
 
 async function switchMatch(newId) {
   if (!newId || newId === state.matchId) return;
+  // Cancel any pending snapshot refresh from the previous match and close its WS IMMEDIATELY
+  if (snapshotRefreshTimer) {
+    clearTimeout(snapshotRefreshTimer);
+    snapshotRefreshTimer = null;
+  }
   state.matchId = newId;
+  state.snapshot = null;
   state.balls = [];
   state.summaries = [];
   state.chat = [];
   state.askHistory = [];
   state.predFeedback = null;
   state.selectedBucket = null;
+  stream.disconnect();
   renderMatchBar();
   renderAsk();
   renderChat();
+  $('hero-scoreboard').innerHTML = '<div class="skeleton-hero"><div class="skel skel-sm"></div><div class="skel skel-lg"></div><div class="skel skel-md"></div></div>';
   await Promise.all([loadMatch(newId), loadChat(), loadPredictionsAndLeaderboard()]);
+  if (state.matchId !== newId) return;
   if (state.user?.role === 'admin') await loadAdminMetrics();
+  if (state.matchId !== newId) return;
   stream.switchMatch(newId);
 }
 
@@ -323,9 +333,9 @@ async function loadMatchesList() {
 }
 
 async function loadMatch(matchId) {
-  state.matchId = matchId;
   try {
     const data = await apiFetch(`/api/matches/${encodeURIComponent(matchId)}`);
+    if (state.matchId !== matchId) return;
     state.snapshot = data.match;
     state.balls = data.recentBalls || [];
     state.summaries = data.summaries || [];
@@ -334,6 +344,7 @@ async function loadMatch(matchId) {
     if (data.match?.lastSeq) stream.setLastSeq(data.match.lastSeq);
     renderAll();
   } catch (err) {
+    if (state.matchId !== matchId) return;
     const cached = loadOfflineSnapshot(matchId);
     if (cached?.payload?.match) {
       state.snapshot = cached.payload.match;
@@ -349,8 +360,10 @@ async function loadMatch(matchId) {
 }
 
 async function loadChat() {
+  const targetMatchId = state.matchId;
   try {
-    const data = await apiFetch(`/api/matches/${encodeURIComponent(state.matchId)}/chat?limit=50`);
+    const data = await apiFetch(`/api/matches/${encodeURIComponent(targetMatchId)}/chat?limit=50`);
+    if (state.matchId !== targetMatchId) return;
     state.chat = data.messages || [];
     renderChat();
   } catch {
@@ -359,11 +372,14 @@ async function loadChat() {
 }
 
 async function loadPredictionsAndLeaderboard() {
+  const targetMatchId = state.matchId;
   try {
-    const lbData = await apiFetch(`/api/matches/${encodeURIComponent(state.matchId)}/leaderboard`);
+    const lbData = await apiFetch(`/api/matches/${encodeURIComponent(targetMatchId)}/leaderboard`);
+    if (state.matchId !== targetMatchId) return;
     state.leaderboard = lbData.leaderboard || [];
     if (state.user) {
-      const myData = await apiFetch(`/api/matches/${encodeURIComponent(state.matchId)}/predictions`);
+      const myData = await apiFetch(`/api/matches/${encodeURIComponent(targetMatchId)}/predictions`);
+      if (state.matchId !== targetMatchId) return;
       state.myPredictions = myData.predictions || [];
     } else {
       state.myPredictions = [];
@@ -376,8 +392,11 @@ async function loadPredictionsAndLeaderboard() {
 
 async function loadAdminMetrics() {
   if (state.user?.role !== 'admin') return;
+  const targetMatchId = state.matchId;
   try {
-    state.metrics = await apiFetch(`/api/admin/matches/${encodeURIComponent(state.matchId)}/simulator`);
+    const data = await apiFetch(`/api/admin/matches/${encodeURIComponent(targetMatchId)}/simulator`);
+    if (state.matchId !== targetMatchId) return;
+    state.metrics = data;
     renderAdminView();
   } catch {
     // ignore
@@ -385,11 +404,13 @@ async function loadAdminMetrics() {
 }
 
 async function refreshSnapshotQuietly() {
+  const targetMatchId = state.matchId;
   try {
-    const data = await apiFetch(`/api/matches/${encodeURIComponent(state.matchId)}`);
+    const data = await apiFetch(`/api/matches/${encodeURIComponent(targetMatchId)}`);
+    if (state.matchId !== targetMatchId) return;
     state.snapshot = data.match;
     state.summaries = data.summaries || state.summaries;
-    saveOfflineSnapshot(state.matchId, data);
+    saveOfflineSnapshot(targetMatchId, data);
     renderAll({ popLast: true });
   } catch {
     // keep current snapshot
@@ -406,6 +427,9 @@ function scheduleSnapshotRefresh() {
 }
 
 function handleWsMessage(msg) {
+  // CRITICAL: ignore any stale message from a match we switched away from!
+  if (msg.matchId && msg.matchId !== state.matchId) return;
+
   if (msg.type === 'snapshot') {
     state.snapshot = msg.snapshot;
     state.balls = msg.recentBalls || [];

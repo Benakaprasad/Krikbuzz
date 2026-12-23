@@ -73,7 +73,9 @@ export class BallSimulator {
       }
     }
 
-    this.pausedByMatch.set('classic-chase', true); // Classic replay starts paused (admin can step or auto-play!)
+    // Both demo (LIVE SIM) and classic-chase (CLASSIC REPLAY) auto-play by default
+    // so visitors never see a stuck/paused match when switching. Admins can pause either anytime.
+    this.pausedByMatch.set('classic-chase', false);
     this.scheduleLoop();
   }
 
