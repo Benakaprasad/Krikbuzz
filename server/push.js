@@ -107,6 +107,36 @@ export function encryptWebPushPayload({ payloadText, uaPublicKeyB64, authSecretB
  *  1) Real encrypted RFC 8291 + VAPID Web Push delivery when subscribed via PushManager
  *  2) Instant WebSocket `wicket_alert` frames for in-tab Browser Notification API alerts
  */
+const ALLOWED_PUSH_HOST_SUFFIXES = [
+  '.googleapis.com',
+  '.push.services.mozilla.com',
+  '.push.apple.com',
+  '.notify.windows.com',
+  '.push.opera.com',
+  '.push.samsungosp.com',
+];
+
+/**
+ * Strict SSRF guard for Web Push subscription endpoints.
+ * Permits only HTTPS URLs pointing to recognized browser push service domains.
+ */
+export function isValidPushEndpoint(endpoint) {
+  if (!endpoint || typeof endpoint !== 'string' || endpoint.length > 1024) return false;
+  let parsed;
+  try {
+    parsed = new URL(endpoint);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:') return false;
+  if (parsed.username || parsed.password) return false;
+  const host = parsed.hostname.toLowerCase();
+  if (host === 'localhost' || host.endsWith('.local') || /^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(':')) {
+    return false;
+  }
+  return ALLOWED_PUSH_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix));
+}
+
 export class PushNotificationManager {
   constructor({ db, hub }) {
     this.db = db;
@@ -138,7 +168,14 @@ export class PushNotificationManager {
 
   subscribe({ matchId, userId, subscription }) {
     if (!subscription || typeof subscription !== 'object' || !subscription.endpoint) {
-      throw new Error('Invalid push subscription: missing endpoint');
+      const err = new Error('Invalid push subscription: missing endpoint');
+      err.status = 400;
+      throw err;
+    }
+    if (!isValidPushEndpoint(subscription.endpoint)) {
+      const err = new Error('Push endpoint rejected: must be HTTPS on a supported browser push service.');
+      err.status = 400;
+      throw err;
     }
     return this.db.savePushSubscription({ matchId, userId, subscription });
   }
@@ -150,6 +187,7 @@ export class PushNotificationManager {
 
   async sendEncryptedPush(subscription, payloadObj) {
     if (!subscription?.keys?.p256dh || !subscription?.keys?.auth) return false;
+    if (!isValidPushEndpoint(subscription.endpoint)) return false;
     const { body, contentEncoding } = encryptWebPushPayload({
       payloadText: JSON.stringify(payloadObj),
       uaPublicKeyB64: subscription.keys.p256dh,

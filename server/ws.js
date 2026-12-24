@@ -206,6 +206,15 @@ export class MatchWebSocketHub {
       return;
     }
 
+    // Memory-exhaustion guard: cap total concurrent WebSocket sockets per instance
+    let totalSockets = 0;
+    for (const r of this.rooms.values()) totalSockets += r.size;
+    if (totalSockets >= 5000) {
+      socket.write('HTTP/1.1 503 Service Unavailable\r\nRetry-After: 5\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
     const matchId = url.searchParams.get('matchId') || 'demo';
     const match = this.db.getMatch(matchId);
     if (!match) {

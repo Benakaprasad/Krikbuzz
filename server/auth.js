@@ -31,7 +31,7 @@ export function signToken(user, secret, expiresInSeconds = 604800) {
 }
 
 export function verifyToken(token, secret) {
-  if (!token || typeof token !== 'string') return null;
+  if (!token || typeof token !== 'string' || token.length > 2048) return null;
   const parts = token.split('.');
   if (parts.length !== 3) return null;
   const [headerB64, payloadB64, sigB64] = parts;
@@ -48,10 +48,11 @@ export function verifyToken(token, secret) {
 
   try {
     const header = JSON.parse(base64UrlDecode(headerB64).toString('utf8'));
-    if (header.alg !== 'HS256') return null;
+    if (header.alg !== 'HS256' || (header.typ && header.typ !== 'JWT')) return null;
     const payload = JSON.parse(base64UrlDecode(payloadB64).toString('utf8'));
     const now = Math.floor(Date.now() / 1000);
-    if (!payload.sub || !payload.exp || payload.exp < now) return null;
+    if (typeof payload.sub !== 'string' || !payload.sub) return null;
+    if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp < now) return null;
     return payload;
   } catch {
     return null;

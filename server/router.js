@@ -23,18 +23,37 @@ const MIME_TYPES = {
   '.woff2': 'font/woff2',
 };
 
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), geolocation=(), payment=(), microphone=(self)',
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
+};
+
 function sendJson(res, status, data, extraHeaders = {}) {
   const body = JSON.stringify(data);
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
-    'X-Content-Type-Options': 'nosniff',
-    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    ...SECURITY_HEADERS,
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     ...extraHeaders,
   });
   res.end(body);
+}
+
+function stripControlChars(str) {
+  return String(str || '').replace(/[\u0000-\u001f\u007f]/g, '').trim();
+}
+
+function safeDecodeURIComponent(str) {
+  try {
+    return decodeURIComponent(str);
+  } catch {
+    return null;
+  }
 }
 
 function readJsonBody(req, maxBytes = 64 * 1024) {
@@ -74,7 +93,7 @@ function getClientIp(req) {
 }
 
 function isValidEmail(email) {
-  return typeof email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  return typeof email === 'string' && email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 }
 
 export function createRequestHandler({
@@ -121,6 +140,9 @@ export function createRequestHandler({
       }
 
       if (method === 'GET' && pathname === '/api/metrics') {
+        const user = resolveUser(req, db, config.jwtSecret);
+        if (!user) return sendJson(res, 401, { error: 'Authentication required.' });
+        if (user.role !== 'admin') return sendJson(res, 403, { error: 'Forbidden: admin role required.' });
         return sendJson(res, 200, {
           instanceId: config.instanceId,
           uptimeSec: Math.round(process.uptime()),
@@ -145,10 +167,11 @@ export function createRequestHandler({
         if (!isValidEmail(email)) {
           return sendJson(res, 400, { error: 'A valid email address is required.' });
         }
-        if (typeof password !== 'string' || password.length < 6) {
-          return sendJson(res, 400, { error: 'Password must be at least 6 characters.' });
+        if (typeof password !== 'string' || password.length < 6 || password.length > 128) {
+          return sendJson(res, 400, { error: 'Password must be between 6 and 128 characters.' });
         }
-        if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 60) {
+        const safeName = stripControlChars(name);
+        if (typeof name !== 'string' || safeName.length < 2 || safeName.length > 60) {
           return sendJson(res, 400, { error: 'Name must be between 2 and 60 characters.' });
         }
 
@@ -158,7 +181,7 @@ export function createRequestHandler({
         }
 
         // Security invariant: never trust client-supplied role on signup
-        const user = db.createUser({ email, name, password, role: 'fan' });
+        const user = db.createUser({ email, name: safeName, password, role: 'fan' });
         const token = signToken(user, config.jwtSecret, config.jwtExpiresInSeconds);
         return sendJson(res, 201, { token, user });
       }
@@ -172,7 +195,7 @@ export function createRequestHandler({
 
         const body = await readJsonBody(req, config.maxBodyBytes);
         const { email, password } = body || {};
-        if (!isValidEmail(email) || typeof password !== 'string' || !password) {
+        if (!isValidEmail(email) || typeof password !== 'string' || !password || password.length > 128) {
           return sendJson(res, 400, { error: 'Email and password are required.' });
         }
 
@@ -199,14 +222,24 @@ export function createRequestHandler({
       }
 
       if (method === 'POST' && pathname === '/api/push/subscribe') {
+        const ip = getClientIp(req);
+        const rl = authLimiter.consume(`push:${ip}`);
+        if (!rl.allowed) {
+          return sendJson(res, 429, { error: 'Too many subscription requests.' }, { 'Retry-After': String(rl.retryAfterSec) });
+        }
         const user = resolveUser(req, db, config.jwtSecret);
         const body = await readJsonBody(req, config.maxBodyBytes);
-        const matchId = body.matchId || 'demo';
+        const matchId = String(body.matchId || 'demo');
+        if (!db.getMatch(matchId)) {
+          return sendJson(res, 404, { error: `Match '${matchId}' not found.` });
+        }
         const saved = push.subscribe({ matchId, userId: user?.id || null, subscription: body.subscription });
         return sendJson(res, 201, { subscribed: true, ...saved });
       }
 
       if (method === 'DELETE' && pathname === '/api/push/subscribe') {
+        const user = resolveUser(req, db, config.jwtSecret);
+        if (!user) return sendJson(res, 401, { error: 'Authentication required.' });
         const body = await readJsonBody(req, config.maxBodyBytes);
         push.unsubscribe(body?.endpoint);
         return sendJson(res, 200, { unsubscribed: true });
@@ -242,7 +275,10 @@ export function createRequestHandler({
       // --- 5. Match-scoped routes: /api/matches/:id/... ---
       const matchRoute = pathname.match(/^\/api\/matches\/([^/]+)(?:\/([^/]+))?$/);
       if (matchRoute) {
-        const matchId = decodeURIComponent(matchRoute[1]);
+        const matchId = safeDecodeURIComponent(matchRoute[1]);
+        if (matchId === null) {
+          return sendJson(res, 400, { error: 'Malformed match identifier.' });
+        }
         const sub = matchRoute[2] || '';
         const match = db.getMatch(matchId);
         if (!match) {
@@ -507,7 +543,11 @@ export function createRequestHandler({
         return sendJson(res, 405, { error: 'Method not allowed' });
       }
 
-      const safePath = path.normalize(decodeURIComponent(pathname)).replace(/^(\.\.[/\\])+/, '');
+      const decodedStaticPath = safeDecodeURIComponent(pathname);
+      if (decodedStaticPath === null) {
+        return sendJson(res, 400, { error: 'Malformed URL path.' });
+      }
+      const safePath = path.normalize(decodedStaticPath).replace(/^(\.\.[/\\])+/, '');
       let filePath = path.join(config.publicDir, safePath === '/' ? 'index.html' : safePath);
 
       // Guard against path traversal
@@ -532,8 +572,7 @@ export function createRequestHandler({
       res.writeHead(200, {
         'Content-Type': contentType,
         'Cache-Control': cacheControl,
-        'X-Content-Type-Options': 'nosniff',
-        'Referrer-Policy': 'strict-origin-when-cross-origin',
+        ...SECURITY_HEADERS,
       });
       res.end(method === 'HEAD' ? undefined : content);
     } catch (err) {

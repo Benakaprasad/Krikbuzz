@@ -125,10 +125,14 @@ export class KrikbuzzAI {
 
     try {
       if (this.provider.name === 'gemini') {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.provider.model)}:generateContent?key=${encodeURIComponent(this.provider.key)}`;
+        // Send API key in header rather than URL query string so it never leaks into logs/proxies
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.provider.model)}:generateContent`;
         const res = await fetch(url, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': this.provider.key,
+          },
           signal: controller.signal,
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: system }] },
@@ -412,7 +416,8 @@ export class KrikbuzzAI {
    */
   async askMatch({ question, snapshot, leaderboard = [], balls = [] }) {
     this.stats.askTotal += 1;
-    const q = String(question || '').trim();
+    // Strip ASCII control characters and cap length to limit prompt-injection / token abuse
+    const q = String(question || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 300);
 
     if (!q) {
       this.stats.askRefused += 1;

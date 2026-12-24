@@ -74,8 +74,13 @@ export async function createApp(overrides = {}) {
 
   const server = http.createServer(handleRequest);
   server.on('upgrade', (req, socket, head) => {
-    const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-    hub.handleUpgrade(req, socket, head, url);
+    try {
+      const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+      hub.handleUpgrade(req, socket, head, url);
+    } catch {
+      socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
+      socket.destroy();
+    }
   });
 
   async function start() {
