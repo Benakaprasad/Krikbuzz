@@ -63,13 +63,15 @@ function announce(text, assertive = false) {
   requestAnimationFrame(() => { target.textContent = text; });
 }
 
-function setBanner(text) {
+function setBanner(text, { showRetry = false } = {}) {
   const banner = $('status-banner');
+  const retryBtn = $('status-banner-retry');
   if (!text) {
     banner.hidden = true;
     return;
   }
   $('status-banner-text').textContent = text;
+  if (retryBtn) retryBtn.hidden = !showRetry;
   banner.hidden = false;
 }
 
@@ -392,10 +394,10 @@ async function loadMatch(matchId, token = state.switchToken) {
       state.balls = cached.payload.recentBalls || [];
       state.summaries = cached.payload.summaries || [];
       const savedTime = new Date(cached.savedAt).toLocaleTimeString();
-      setBanner(`Offline mode — showing cached scorecard from ${savedTime}`);
+      setBanner(`Offline mode — showing cached scorecard from ${savedTime}`, { showRetry: true });
       renderAll();
     } else {
-      setBanner(`Unable to load match data: ${err.message}`);
+      setBanner(`Unable to load match data: ${err.message}`, { showRetry: true });
     }
   }
 }
@@ -911,8 +913,9 @@ function wireEvents() {
   const mobileDropBtn = $('btn-mobile-drop');
   if (mobileDropBtn) mobileDropBtn.addEventListener('click', startDropReconnectDemo);
 
-  // Retry banner
+  // Retry banner (shown only on actual offline/error states)
   $('status-banner-retry').addEventListener('click', () => {
+    cancelDropTest();
     loadMatch(state.matchId);
     stream.connect();
   });
@@ -920,7 +923,7 @@ function wireEvents() {
   // Online / Offline listeners
   window.addEventListener('offline', () => {
     updateConnPill('offline');
-    setBanner('You are offline. Viewing cached scorecard.');
+    setBanner('You are offline. Viewing cached scorecard.', { showRetry: true });
   });
   window.addEventListener('online', () => {
     setBanner('');
@@ -1070,7 +1073,7 @@ async function boot() {
     stream.connect();
   } catch (err) {
     console.error('Boot error:', err);
-    setBanner(`Failed to initialize Krikbuzz Live: ${err.message}`);
+    setBanner(`Failed to initialize Krikbuzz Live: ${err.message}`, { showRetry: true });
     const hero = $('hero-scoreboard');
     if (hero) {
       hero.innerHTML = `<div class="empty-state">Unable to load live scoreboard (${err.message}). Click Retry above or hard-refresh (Cmd+Shift+R).</div>`;
