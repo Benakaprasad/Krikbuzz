@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
   <link rel="apple-touch-icon" href="/icons/icon-192.png" />
   <title>Krikbuzz Live — AI Cricket Match Centre</title>
-  <link rel="stylesheet" href="/css/styles.css?v=7" />
+  <link rel="stylesheet" href="/css/styles.css?v=8" />
 </head>
 <body>
   <a href="#main-content" class="skip-link">Skip to live scoreboard</a>
@@ -32,11 +32,15 @@
       </div>
 
       <div class="topbar-center">
-        <span id="conn-pill" class="conn-pill conn-connecting" role="status" aria-live="polite">
-          <span class="conn-dot" aria-hidden="true"></span>
-          <span id="conn-label">Connecting</span>
-        </span>
-        <button id="btn-test-reconnect" class="mini-pill-btn reconnect-demo-btn" type="button" title="Simulate a 6s network drop and watch gap-free seq replay catch up">Test Drop</button>
+        <div class="conn-group">
+          <span id="conn-pill" class="conn-pill conn-connecting" role="status" aria-live="polite">
+            <span class="conn-dot" aria-hidden="true"></span>
+            <span id="conn-label">Connecting</span>
+          </span>
+          <button id="btn-test-reconnect" class="conn-refresh-btn" type="button" title="Simulate 6s network drop & verify gap-free replay" aria-label="Simulate 6 second network drop and test reconnect replay">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+          </button>
+        </div>
       </div>
 
       <div class="topbar-actions">
@@ -73,9 +77,18 @@
 
     <!-- Mobile Quick-Action Strip (Charts / Test Drop / Director — visible <=680px) -->
     <div class="mobile-substrip" role="navigation" aria-label="More match views">
-      <button type="button" class="msub-btn" data-mtab="charts">📊 Analytics</button>
-      <button type="button" class="msub-btn" id="btn-mobile-drop">↻ Test Drop</button>
-      <button type="button" class="msub-btn" id="btn-mobile-admin" data-mtab="admin" hidden>⚙ Director</button>
+      <button type="button" class="msub-btn" data-mtab="charts">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>
+        <span>Analytics</span>
+      </button>
+      <button type="button" class="msub-btn" id="btn-mobile-drop" aria-label="Simulate 6 second drop and test reconnect replay">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+        <span>Test Drop</span>
+      </button>
+      <button type="button" class="msub-btn" id="btn-mobile-admin" data-mtab="admin" hidden>
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span>Director</span>
+      </button>
     </div>
 
     <!-- Hero Live Scoreboard (Always visible) -->
@@ -269,6 +282,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="/js/app.js?v=7"></script>
+  <script type="module" src="/js/app.js?v=8"></script>
 </body>
 </html>

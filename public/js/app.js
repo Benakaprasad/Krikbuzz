@@ -502,10 +502,7 @@ function handleWsMessage(msg) {
       state.dropTestActive = false;
       state.dropTestSeqs = [];
       state.dropTestFromSeq = null;
-      const btn = $('btn-test-reconnect');
-      if (btn) { btn.disabled = false; btn.textContent = 'Test Drop'; }
-      const mBtn = $('btn-mobile-drop');
-      if (mBtn) { mBtn.disabled = false; mBtn.textContent = '↻ Test Drop'; }
+      resetDropButtons();
     } else if (msg.replayedCount > 0) {
       showToast(`Caught up ${msg.replayedCount} missed ball${msg.replayedCount === 1 ? '' : 's'}!`, 'ok');
     }
@@ -808,6 +805,23 @@ function initPwa() {
   });
 }
 
+const REFRESH_ICON_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>';
+const MOBILE_DROP_DEFAULT = `${REFRESH_ICON_SVG}<span>Test Drop</span>`;
+
+function resetDropButtons() {
+  const btn = $('btn-test-reconnect');
+  if (btn) {
+    btn.disabled = false;
+    btn.classList.remove('testing', 'replaying');
+    btn.innerHTML = REFRESH_ICON_SVG;
+  }
+  const mBtn = $('btn-mobile-drop');
+  if (mBtn) {
+    mBtn.disabled = false;
+    mBtn.innerHTML = MOBILE_DROP_DEFAULT;
+  }
+}
+
 function cancelDropTest() {
   if (state.dropTestTimer) {
     clearInterval(state.dropTestTimer);
@@ -816,16 +830,7 @@ function cancelDropTest() {
   state.dropTestActive = false;
   state.dropTestSeqs = [];
   state.dropTestFromSeq = null;
-  const btn = $('btn-test-reconnect');
-  if (btn) {
-    btn.disabled = false;
-    btn.textContent = 'Test Drop';
-  }
-  const mBtn = $('btn-mobile-drop');
-  if (mBtn) {
-    mBtn.disabled = false;
-    mBtn.textContent = '↻ Test Drop';
-  }
+  resetDropButtons();
 }
 
 function startDropReconnectDemo() {
@@ -836,15 +841,18 @@ function startDropReconnectDemo() {
   state.dropTestFromSeq = frozenSeq;
   state.dropTestSeqs = [];
   state.dropTestActive = true;
-  if (btn) btn.disabled = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.classList.add('testing');
+  }
   if (mBtn) mBtn.disabled = true;
 
   stream.disconnect();
   updateConnPill('offline');
   let remaining = 6;
   const updateCountdown = () => {
-    if (btn) btn.textContent = `Drop: ${remaining}s`;
-    if (mBtn) mBtn.textContent = `Drop: ${remaining}s`;
+    if (btn) btn.textContent = `${remaining}s`;
+    if (mBtn) mBtn.textContent = `${remaining}s…`;
     setBanner(`Simulated network drop at seq #${frozenSeq} — reconnecting with ?since=${frozenSeq} in ${remaining}s…`);
   };
   updateCountdown();
@@ -854,8 +862,12 @@ function startDropReconnectDemo() {
     if (remaining <= 0) {
       clearInterval(state.dropTestTimer);
       state.dropTestTimer = null;
-      if (btn) btn.textContent = 'Replaying…';
-      if (mBtn) mBtn.textContent = 'Replaying…';
+      if (btn) {
+        btn.classList.remove('testing');
+        btn.classList.add('replaying');
+        btn.innerHTML = REFRESH_ICON_SVG;
+      }
+      if (mBtn) mBtn.textContent = 'Syncing…';
       stream.lastSeq = frozenSeq;
       stream.connect();
       return;
