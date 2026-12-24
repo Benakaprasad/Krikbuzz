@@ -336,6 +336,76 @@ export function computeInningsStats(balls, { maxOvers = 10, wicketsLimit = 10, b
 }
 
 /**
+ * Transparent statistical Win Probability model (pure function of match state).
+ * Clamped to [2, 98] while in progress; exact 100/0 or 50/50 when completed.
+ */
+export function computeWinProbability({ currentInnings, status, result, maxOvers, wicketsLimit = 10, innings1, innings2, score }) {
+  const teamACode = innings1?.battingTeam?.code || 'TEAM A';
+  const teamBCode = innings2?.battingTeam?.code || 'TEAM B';
+
+  if (status === 'completed') {
+    if (result && /tied/i.test(result)) {
+      return { [teamACode]: 50, [teamBCode]: 50, teamA: 50, teamB: 50, favCode: 'TIE', favPct: 50, method: 'final-result' };
+    }
+    const target = score?.target ?? (innings1.runs + 1);
+    const bWon = innings2.runs >= target;
+    return {
+      [teamACode]: bWon ? 0 : 100,
+      [teamBCode]: bWon ? 100 : 0,
+      teamA: bWon ? 0 : 100,
+      teamB: bWon ? 100 : 0,
+      favCode: bWon ? teamBCode : teamACode,
+      favPct: 100,
+      method: 'final-result',
+    };
+  }
+
+  let probB = 0.5;
+  if (currentInnings === 1) {
+    // Compare projected final total against par T10/T20 scoring (~9.5 RPO) plus wicket penalty
+    const parRate = maxOvers <= 10 ? 10.2 : 8.6;
+    const progress = innings1.legalBalls / Math.max(1, maxOvers * 6);
+    const currentDelta = innings1.legalBalls > 0 ? (innings1.runRate - parRate) * Math.min(1, progress * 1.8) : 0;
+    const wicketPenalty = innings1.wickets * 0.42;
+    const zA = currentDelta * 0.34 - wicketPenalty;
+    const probA = 1 / (1 + Math.exp(-zA));
+    probB = 1 - probA;
+  } else {
+    // Chase model: balance required run rate vs achievable rate weighted by wickets in hand
+    const runsNeeded = Math.max(0, score.runsNeeded ?? 0);
+    const remainingBalls = Math.max(0, score.remainingBalls ?? 0);
+    if (runsNeeded === 0) {
+      probB = 1;
+    } else if (remainingBalls === 0 || innings2.wickets >= wicketsLimit) {
+      probB = 0;
+    } else {
+      const wicketsLeft = Math.max(0, wicketsLimit - innings2.wickets);
+      const rrr = (runsNeeded * 6) / remainingBalls;
+      const parChase = maxOvers <= 10 ? 10.4 : 8.8;
+      // Blend baseline par rate with current batting momentum
+      const expectedRate = innings2.legalBalls >= 6 ? parChase * 0.6 + innings2.runRate * 0.4 : parChase;
+      const resourceFactor = (wicketsLeft / wicketsLimit) * 2.2;
+      const pressureGap = (expectedRate - rrr) * 0.48;
+      const zB = pressureGap + (resourceFactor - 1.1) * 0.95;
+      probB = 1 / (1 + Math.exp(-zB));
+    }
+  }
+
+  const pctB = Math.round(Math.max(2, Math.min(98, probB * 100)));
+  const pctA = 100 - pctB;
+  const favCode = pctA >= pctB ? teamACode : teamBCode;
+  return {
+    [teamACode]: pctA,
+    [teamBCode]: pctB,
+    teamA: pctA,
+    teamB: pctB,
+    favCode,
+    favPct: Math.max(pctA, pctB),
+    method: 'logistic-resource-model',
+  };
+}
+
+/**
  * Compute full match scoreboard snapshot across innings 1 and innings 2.
  */
 export function computeMatchSnapshot(matchMeta, balls = [], cycle = 1) {
@@ -429,6 +499,39 @@ export function computeMatchSnapshot(matchMeta, balls = [], cycle = 1) {
   // Last seq in this cycle (or 0 if none)
   const lastSeq = balls.length > 0 ? balls[balls.length - 1].seq : 0;
 
+  const scoreObj = {
+    innings: currentInningsNumber,
+    battingCode: current.battingTeam?.code || teamA.code,
+    battingName: current.battingTeam?.name || teamA.name,
+    bowlingCode: current.bowlingTeam?.code || teamB.code,
+    bowlingName: current.bowlingTeam?.name || teamB.name,
+    runs: current.runs,
+    wickets: current.wickets,
+    legalBalls: current.legalBalls,
+    overs: current.overs,
+    runRate: current.runRate,
+    target,
+    runsNeeded,
+    remainingBalls,
+    requiredRunRate,
+    fours: current.fours,
+    sixes: current.sixes,
+    extras: current.extras.total,
+    isFreeHit: current.isFreeHit,
+    phase: current.phase,
+  };
+
+  const winProbability = computeWinProbability({
+    currentInnings: currentInningsNumber,
+    status,
+    result,
+    maxOvers,
+    wicketsLimit,
+    innings1,
+    innings2,
+    score: scoreObj,
+  });
+
   return {
     matchId: matchMeta.id,
     cycle,
@@ -447,27 +550,8 @@ export function computeMatchSnapshot(matchMeta, balls = [], cycle = 1) {
     teamA,
     teamB,
     currentInnings: currentInningsNumber,
-    score: {
-      innings: currentInningsNumber,
-      battingCode: current.battingTeam?.code || teamA.code,
-      battingName: current.battingTeam?.name || teamA.name,
-      bowlingCode: current.bowlingTeam?.code || teamB.code,
-      bowlingName: current.bowlingTeam?.name || teamB.name,
-      runs: current.runs,
-      wickets: current.wickets,
-      legalBalls: current.legalBalls,
-      overs: current.overs,
-      runRate: current.runRate,
-      target,
-      runsNeeded,
-      remainingBalls,
-      requiredRunRate,
-      fours: current.fours,
-      sixes: current.sixes,
-      extras: current.extras.total,
-      isFreeHit: current.isFreeHit,
-      phase: current.phase,
-    },
+    score: scoreObj,
+    winProbability,
     innings1,
     innings2,
     nextPredictableOver,
@@ -493,6 +577,7 @@ export function buildCompactScore(snapshot) {
     requiredRunRate: snapshot.score.requiredRunRate,
     isFreeHit: Boolean(snapshot.score.isFreeHit),
     phase: snapshot.score.phase || 'Powerplay',
+    winProbability: snapshot.winProbability || null,
     status: snapshot.status,
     result: snapshot.result,
     nextPredictableOver: snapshot.nextPredictableOver,

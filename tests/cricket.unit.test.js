@@ -5,6 +5,7 @@ import {
   calculateRunRate,
   computeInningsStats,
   computeMatchSnapshot,
+  computeWinProbability,
   getBucketForRuns,
 } from '../server/cricket.js';
 import { MATCHES_SEED } from '../server/seed-data.js';
@@ -166,4 +167,35 @@ test('Classic Replay dataset computes exact mathematically consistent scorecard 
   // Verify the Free Hit delivery right after Over 2.3 No-Ball
   const preFreeHit = CLASSIC_REPLAY_BALLS.slice(0, 40).map((b, i) => ({ seq: i + 1, ...b }));
   assert.equal(computeMatchSnapshot(classicMeta, preFreeHit, 1).score.isFreeHit, true);
+});
+
+test('computeWinProbability stays bounded while live and returns exact 100/0 on finish', () => {
+  const classicMeta = MATCHES_SEED.find((m) => m.id === 'classic-chase');
+  const startSnap = computeMatchSnapshot(classicMeta, [], 1);
+  assert.equal(startSnap.winProbability.teamA + startSnap.winProbability.teamB, 100);
+  assert.ok(startSnap.winProbability.teamA >= 40 && startSnap.winProbability.teamA <= 60);
+
+  // When chasing team has lost 0 wickets and is ahead of rate vs struggling at 4 wickets down
+  const midChase = computeMatchSnapshot(classicMeta, CLASSIC_REPLAY_BALLS.slice(0, 40).map((b, i) => ({ seq: i + 1, ...b })), 1);
+  assert.ok(midChase.winProbability.teamA >= 2 && midChase.winProbability.teamA <= 98);
+  assert.equal(midChase.winProbability.teamA + midChase.winProbability.teamB, 100);
+
+  // Completed match: India won by 2 runs -> 100/0
+  const finished = computeMatchSnapshot(classicMeta, CLASSIC_REPLAY_BALLS.map((b, i) => ({ seq: i + 1, ...b })), 1);
+  assert.equal(finished.winProbability.teamA, 100);
+  assert.equal(finished.winProbability.teamB, 0);
+  assert.equal(finished.winProbability.method, 'final-result');
+
+  // Direct check for tie
+  const tie = computeWinProbability({
+    currentInnings: 2,
+    status: 'completed',
+    result: 'Match tied!',
+    maxOvers: 5,
+    innings1: { battingTeam: { code: 'IND' }, runs: 50 },
+    innings2: { battingTeam: { code: 'AUS' }, runs: 50 },
+    score: { target: 51 },
+  });
+  assert.equal(tie.teamA, 50);
+  assert.equal(tie.teamB, 50);
 });

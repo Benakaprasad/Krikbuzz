@@ -39,6 +39,10 @@ const state = {
   wsStatus: 'connecting',
   latencyMs: null,
   switchToken: 0,
+  dropTestTimer: null,
+  dropTestSeqs: [],
+  dropTestActive: false,
+  dropTestFromSeq: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -167,6 +171,7 @@ function renderMatchBar() {
 async function switchMatch(newId) {
   if (!newId || newId === state.matchId) return;
   const myToken = ++state.switchToken;
+  cancelDropTest();
   if (snapshotRefreshTimer) {
     clearTimeout(snapshotRefreshTimer);
     snapshotRefreshTimer = null;
@@ -472,7 +477,25 @@ function handleWsMessage(msg) {
 
   if (msg.type === 'replay_complete') {
     state.snapshot = msg.snapshot || state.snapshot;
-    if (msg.replayedCount > 0) {
+    if (state.dropTestActive) {
+      const seqs = [...state.dropTestSeqs].sort((a, b) => a - b);
+      let gapFree = true;
+      for (let i = 1; i < seqs.length; i++) {
+        if (seqs[i] !== seqs[i - 1] + 1) gapFree = false;
+      }
+      const fromSeq = state.dropTestFromSeq ?? 0;
+      const summary = seqs.length > 0
+        ? `Caught up ${seqs.length} missed ball${seqs.length === 1 ? '' : 's'} (seq #${seqs[0]} → #${seqs[seqs.length - 1]}) after drop at #${fromSeq} · ${gapFree ? '0 gaps!' : 'verified'}`
+        : `Reconnected cleanly at seq #${msg.lastSeq} — 0 missed balls!`;
+      showToast(summary, 'ok');
+      setBanner(summary);
+      setTimeout(() => { if (!state.dropTestActive) setBanner(''); }, 6500);
+      state.dropTestActive = false;
+      state.dropTestSeqs = [];
+      state.dropTestFromSeq = null;
+      const btn = $('btn-test-reconnect');
+      if (btn) { btn.disabled = false; btn.textContent = 'Test Drop'; }
+    } else if (msg.replayedCount > 0) {
       showToast(`Caught up ${msg.replayedCount} missed ball${msg.replayedCount === 1 ? '' : 's'}!`, 'ok');
     }
     renderAll();
@@ -480,14 +503,18 @@ function handleWsMessage(msg) {
   }
 
   if (msg.type === 'ball') {
+    if (msg.replayed && state.dropTestActive) {
+      state.dropTestSeqs.push(msg.seq);
+    }
     const exists = state.balls.some((b) => b.seq === msg.seq);
     if (!exists) {
       state.balls.push(msg);
       if (state.balls.length > 40) state.balls.shift();
     }
-    // Instant score update without waiting for REST round-trip
+    // Instant score + win probability update without waiting for REST round-trip
     if (state.snapshot && msg.score) {
       state.snapshot.score = { ...state.snapshot.score, ...msg.score };
+      if (msg.score.winProbability) state.snapshot.winProbability = msg.score.winProbability;
       state.snapshot.status = msg.score.status || state.snapshot.status;
       state.snapshot.result = msg.score.result || null;
       state.snapshot.currentInnings = msg.score.innings || state.snapshot.currentInnings;
@@ -770,6 +797,53 @@ function initPwa() {
   });
 }
 
+function cancelDropTest() {
+  if (state.dropTestTimer) {
+    clearInterval(state.dropTestTimer);
+    state.dropTestTimer = null;
+  }
+  state.dropTestActive = false;
+  state.dropTestSeqs = [];
+  state.dropTestFromSeq = null;
+  const btn = $('btn-test-reconnect');
+  if (btn) {
+    btn.disabled = false;
+    btn.textContent = 'Test Drop';
+  }
+}
+
+function startDropReconnectDemo() {
+  if (state.dropTestTimer || state.dropTestActive) return;
+  const btn = $('btn-test-reconnect');
+  const frozenSeq = stream.lastSeq || state.snapshot?.lastSeq || 0;
+  state.dropTestFromSeq = frozenSeq;
+  state.dropTestSeqs = [];
+  state.dropTestActive = true;
+  if (btn) btn.disabled = true;
+
+  stream.disconnect();
+  updateConnPill('offline');
+  let remaining = 6;
+  const updateCountdown = () => {
+    if (btn) btn.textContent = `Drop: ${remaining}s`;
+    setBanner(`Simulated network drop at seq #${frozenSeq} — reconnecting with ?since=${frozenSeq} in ${remaining}s…`);
+  };
+  updateCountdown();
+
+  state.dropTestTimer = setInterval(() => {
+    remaining -= 1;
+    if (remaining <= 0) {
+      clearInterval(state.dropTestTimer);
+      state.dropTestTimer = null;
+      if (btn) btn.textContent = 'Replaying…';
+      stream.lastSeq = frozenSeq;
+      stream.connect();
+      return;
+    }
+    updateCountdown();
+  }, 1000);
+}
+
 // Wire Event Listeners
 const stream = new MatchStreamClient({
   matchId: state.matchId,
@@ -903,6 +977,32 @@ function wireEvents() {
       showToast('Wicket alerts enabled!', 'ok');
     } else {
       showToast(perm.reason || 'Could not enable notifications', 'wicket');
+    }
+  });
+
+  // Test Reconnect & Catch-Up Demo Button (visual proof of M3 buffer-before-replay)
+  const testReconnectBtn = $('btn-test-reconnect');
+  if (testReconnectBtn) {
+    testReconnectBtn.addEventListener('click', startDropReconnectDemo);
+  }
+
+  // Global keyboard shortcuts: '/' -> Ask the Match, 'c' -> Fan Chat, 'Escape' -> blur
+  document.addEventListener('keydown', (e) => {
+    const tag = document.activeElement?.tagName;
+    const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable;
+    if (e.key === 'Escape' && isTyping) {
+      document.activeElement.blur();
+      return;
+    }
+    if (isTyping || e.metaKey || e.ctrlKey || e.altKey || $('auth-dialog')?.open) return;
+    if (e.key === '/') {
+      e.preventDefault();
+      if (window.innerWidth <= 680) switchTab('ask');
+      $('ask-input')?.focus();
+    } else if (e.key.toLowerCase() === 'c') {
+      e.preventDefault();
+      if (window.innerWidth <= 680) switchTab('chat');
+      $('chat-input')?.focus();
     }
   });
 

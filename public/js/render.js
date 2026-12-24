@@ -65,6 +65,31 @@ export function renderMatchStrip(matches, activeMatchId) {
   }).join('');
 }
 
+export function renderWinProbBar(snapshot) {
+  const wp = snapshot?.winProbability;
+  if (!wp) return '';
+  const codeA = snapshot.teamA?.code || 'TEAM A';
+  const codeB = snapshot.teamB?.code || 'TEAM B';
+  const pctA = wp.teamA ?? wp[codeA] ?? 50;
+  const pctB = wp.teamB ?? wp[codeB] ?? 50;
+  const colorA = snapshot.teamA?.color || '#2563EB';
+  const colorB = snapshot.teamB?.color || '#10B981';
+
+  return `
+    <div class="winprob-wrap" role="region" aria-label="Statistical win probability">
+      <div class="winprob-head tabular-nums">
+        <span style="color:${escapeHtml(snapshot.teamA?.accent || colorA)}">${escapeHtml(codeA)} ${pctA}%</span>
+        <span class="winprob-sub">${wp.method === 'final-result' ? 'Final Result' : 'Win Probability · Est.'}</span>
+        <span style="color:${escapeHtml(snapshot.teamB?.accent || colorB)}">${pctB}% ${escapeHtml(codeB)}</span>
+      </div>
+      <div class="winprob-track">
+        <div class="winprob-fill" style="width:${pctA}%;background:${escapeHtml(colorA)}"></div>
+        <div class="winprob-fill" style="width:${pctB}%;background:${escapeHtml(colorB)}"></div>
+      </div>
+    </div>
+  `;
+}
+
 export function renderHeroScoreboard(snapshot, lastBall, popLast = false, isPaused = false) {
   if (!snapshot) return '<div class="empty-state">Loading match data…</div>';
   const sc = snapshot.score;
@@ -157,6 +182,7 @@ export function renderHeroScoreboard(snapshot, lastBall, popLast = false, isPaus
     </div>
 
     ${chaseBar}
+    ${renderWinProbBar(snapshot)}
 
     <div class="hero-footer">
       <div class="crease-row">${battersHtml}${bowlerHtml}</div>
@@ -295,6 +321,15 @@ export function renderCharts(snapshot) {
   const activeColor = snapshot.currentInnings === 2 ? 'var(--accent)' : (snapshot.teamA.color || '#2563EB');
 
   return `
+    <div class="card-box">
+      <div class="card-box-header">
+        <strong>Win Probability (Statistical Model)</strong>
+        <span class="meta-chip">${escapeHtml(snapshot.winProbability?.method || 'logistic-resource-model')}</span>
+      </div>
+      ${renderWinProbBar(snapshot)}
+      <p style="font-size:0.78rem;color:var(--text-muted);margin:0.55rem 0 0">Computed transparently from stored balls only (overs, wickets in hand, CRR vs RRR/par) — zero hallucinated stats.</p>
+    </div>
+
     <div class="card-box">
       <div class="card-box-header">
         <strong>Manhattan — Runs per Over (Innings ${snapshot.currentInnings})</strong>
