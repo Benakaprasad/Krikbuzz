@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
   <link rel="apple-touch-icon" href="/icons/icon-192.png" />
   <title>Krikbuzz Live — AI Cricket Match Centre</title>
-  <link rel="stylesheet" href="/css/styles.css?v=6" />
+  <link rel="stylesheet" href="/css/styles.css?v=7" />
 </head>
 <body>
   <a href="#main-content" class="skip-link">Skip to live scoreboard</a>
@@ -67,6 +67,16 @@
   <main id="main-content" class="workspace">
     <!-- Match Switcher Bar (Always visible on desktop AND mobile) -->
     <nav id="match-strip" class="match-strip" aria-label="Available matches"></nav>
+
+    <!-- Compact Mini-Score Bar (Mobile only, visible in Chat & Ask AI views) -->
+    <button id="mobile-mini-score" class="mobile-mini-score tabular-nums" type="button" aria-label="Return to live scoreboard" hidden></button>
+
+    <!-- Mobile Quick-Action Strip (Charts / Test Drop / Director — visible <=680px) -->
+    <div class="mobile-substrip" role="navigation" aria-label="More match views">
+      <button type="button" class="msub-btn" data-mtab="charts">📊 Analytics</button>
+      <button type="button" class="msub-btn" id="btn-mobile-drop">↻ Test Drop</button>
+      <button type="button" class="msub-btn" id="btn-mobile-admin" data-mtab="admin" hidden>⚙ Director</button>
+    </div>
 
     <!-- Hero Live Scoreboard (Always visible) -->
     <section id="hero-scoreboard" class="hero-card" aria-label="Live scoreboard">
@@ -259,6 +269,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="/js/app.js?v=6"></script>
+  <script type="module" src="/js/app.js?v=7"></script>
 </body>
 </html>

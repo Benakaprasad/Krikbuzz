@@ -93,14 +93,17 @@ function updateConnPill(status, meta = {}) {
 function updateAuthUI() {
   const btn = $('btn-auth');
   const adminTab = $('tab-admin');
+  const mobileAdminBtn = $('btn-mobile-admin');
   if (state.user) {
     btn.textContent = state.user.name.split(' ')[0];
     btn.classList.add('signed-in');
     adminTab.hidden = state.user.role !== 'admin';
+    if (mobileAdminBtn) mobileAdminBtn.hidden = state.user.role !== 'admin';
   } else {
     btn.textContent = 'Sign in';
     btn.classList.remove('signed-in');
     adminTab.hidden = true;
+    if (mobileAdminBtn) mobileAdminBtn.hidden = true;
     if (state.activeTab === 'admin') switchTab('live');
   }
 }
@@ -120,7 +123,7 @@ function switchTab(tabName) {
 
   // Update mobile view mode
   document.body.dataset.mobileView = tabName;
-  document.querySelectorAll('.mnav-btn').forEach((btn) => {
+  document.querySelectorAll('.mnav-btn, .msub-btn[data-mtab]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.mtab === tabName);
   });
 
@@ -207,6 +210,12 @@ function renderAll({ popLast = false, forcePredict = false } = {}) {
   const scopedBalls = state.balls.filter((b) => !b.matchId || b.matchId === state.matchId);
   const lastBall = scopedBalls.length > 0 ? [...scopedBalls].sort((a, b) => b.seq - a.seq)[0] : null;
   $('hero-scoreboard').innerHTML = renderHeroScoreboard(state.snapshot, lastBall, popLast, isPaused);
+  const miniBar = $('mobile-mini-score');
+  if (miniBar && state.snapshot?.score) {
+    const sc = state.snapshot.score;
+    miniBar.textContent = `${sc.battingCode} ${sc.runs}/${sc.wickets} (${sc.overs} ov) · CRR ${sc.runRate.toFixed(2)}  ${sc.isFreeHit ? '· FREE HIT' : '· Live ↑'}`;
+    miniBar.hidden = false;
+  }
   $('seq-badge').textContent = `SEQ #${lastBall ? lastBall.seq : (state.snapshot?.lastSeq || 0)}`;
   $('summaries-container').innerHTML = renderSummaries(state.summaries);
   $('ball-feed').innerHTML = renderBallFeed(scopedBalls);
@@ -495,6 +504,8 @@ function handleWsMessage(msg) {
       state.dropTestFromSeq = null;
       const btn = $('btn-test-reconnect');
       if (btn) { btn.disabled = false; btn.textContent = 'Test Drop'; }
+      const mBtn = $('btn-mobile-drop');
+      if (mBtn) { mBtn.disabled = false; mBtn.textContent = '↻ Test Drop'; }
     } else if (msg.replayedCount > 0) {
       showToast(`Caught up ${msg.replayedCount} missed ball${msg.replayedCount === 1 ? '' : 's'}!`, 'ok');
     }
@@ -810,22 +821,30 @@ function cancelDropTest() {
     btn.disabled = false;
     btn.textContent = 'Test Drop';
   }
+  const mBtn = $('btn-mobile-drop');
+  if (mBtn) {
+    mBtn.disabled = false;
+    mBtn.textContent = '↻ Test Drop';
+  }
 }
 
 function startDropReconnectDemo() {
   if (state.dropTestTimer || state.dropTestActive) return;
   const btn = $('btn-test-reconnect');
+  const mBtn = $('btn-mobile-drop');
   const frozenSeq = stream.lastSeq || state.snapshot?.lastSeq || 0;
   state.dropTestFromSeq = frozenSeq;
   state.dropTestSeqs = [];
   state.dropTestActive = true;
   if (btn) btn.disabled = true;
+  if (mBtn) mBtn.disabled = true;
 
   stream.disconnect();
   updateConnPill('offline');
   let remaining = 6;
   const updateCountdown = () => {
     if (btn) btn.textContent = `Drop: ${remaining}s`;
+    if (mBtn) mBtn.textContent = `Drop: ${remaining}s`;
     setBanner(`Simulated network drop at seq #${frozenSeq} — reconnecting with ?since=${frozenSeq} in ${remaining}s…`);
   };
   updateCountdown();
@@ -836,6 +855,7 @@ function startDropReconnectDemo() {
       clearInterval(state.dropTestTimer);
       state.dropTestTimer = null;
       if (btn) btn.textContent = 'Replaying…';
+      if (mBtn) mBtn.textContent = 'Replaying…';
       stream.lastSeq = frozenSeq;
       stream.connect();
       return;
@@ -870,10 +890,14 @@ function wireEvents() {
     });
   });
 
-  // Mobile bottom nav
-  document.querySelectorAll('.mnav-btn').forEach((btn) => {
+  // Mobile bottom nav & secondary quick-action pills (Charts / Director / mini-score bar)
+  document.querySelectorAll('.mnav-btn, .msub-btn[data-mtab]').forEach((btn) => {
     btn.addEventListener('click', () => switchTab(btn.dataset.mtab));
   });
+  const miniScoreBtn = $('mobile-mini-score');
+  if (miniScoreBtn) miniScoreBtn.addEventListener('click', () => switchTab('live'));
+  const mobileDropBtn = $('btn-mobile-drop');
+  if (mobileDropBtn) mobileDropBtn.addEventListener('click', startDropReconnectDemo);
 
   // Retry banner
   $('status-banner-retry').addEventListener('click', () => {
